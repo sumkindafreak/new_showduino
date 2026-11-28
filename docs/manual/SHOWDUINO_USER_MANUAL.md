@@ -171,6 +171,8 @@ A production may be stopped or its runtime state lost for operational reasons. N
 
 For acceptance, execute the **same known-good non-DMX production twice** through P4-confirmed LOAD → START → COMPLETE, then test Emergency interruption on a separate attempt. Do not use an unverified new show to close the original benchmark.
 
+> **28 November 2026 bench regression (owner-reported, local build):** The three-minute timeline reported 336 cues at the Director and 346 received at Stage, producing `Timeline upload FAILED`. The owner also reported that the show starts when the Audio Node is switched off. These observations do not establish a root cause or a successful complete run. Treat a cue-count mismatch as a failed upload; do not start or accept a potentially stale timeline. Preserve the known-good build and capture Director, Comms and P4 logs for the same load attempt, including the Audio Node state. Compare the intended compiled cue count with the Stage staging/commit count, then retest with the Audio Node online and a short known-good production. Confirm the actual loaded production and automatic completion before accepting a run. Do not bypass node readiness or Emergency safeguards. This is a bench troubleshooting note, not a claim of a regression reproduced on GitHub main.
+
 ## 9. Emergency and Locate
 
 ### Physical main button
