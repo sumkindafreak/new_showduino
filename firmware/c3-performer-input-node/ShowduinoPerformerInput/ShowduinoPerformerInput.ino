@@ -24,6 +24,10 @@ struct Packet {
   uint8_t kind, value, count, reserved;
 };
 static_assert(sizeof(Packet)==24, "Bench packet size changed");
+// Explicit declarations keep Arduino's sketch preprocessor from moving a
+// prototype that references Packet ahead of the type definition.
+void handleReceiver(const Packet &p, uint32_t now);
+void handleController(const Packet &p, uint32_t now);
 struct Button {
   bool raw, stable, released;
   uint32_t changed;
