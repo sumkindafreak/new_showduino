@@ -722,7 +722,7 @@ static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen
     if (prefix("LAMP:NODE:LAMP-")) {
       char id[sizeof(node.logicalId)] = {};
       if (!copyId(command + strlen("LAMP:NODE:"), id, sizeof(id)) ||
-          strcmp(id, node.logicalId) != 0) return fail("LAMP", id);
+          strcmp(id, strncmp(node.logicalId, "ID:", 3) == 0 ? node.logicalId + 3 : node.logicalId) != 0) return fail("LAMP", id);
     }
     return true;
   }
