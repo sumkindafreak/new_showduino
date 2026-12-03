@@ -90,6 +90,7 @@ static void showResetOutputs(const char *reason);
 ShowEngineState gEngine;
 ShowRuntimeOwner gRuntime;
 static ShowduinoTimelineTransfer::Session sIndexedTimeline;
+static uint32_t sAudioReceiptFailureSeen = 0;
 ProductionStore gProductionStore;
 static bool sProductionStoreReady = false;
 static uint32_t sProductionStoreRetryMs = 0;
@@ -760,6 +761,7 @@ static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen
 // Remote shutdown is dispatched best-effort until AUD-C01 adds delivery ACKs.
 static void showResetOutputs(const char *reason) {
   if (emergencyLocked) return;
+  sAudioReceiptFailureSeen = audioNodeLinkStatus().executionReceiptFailures;
   stageAudioStopShow();
   stageAmbienceStop();
   showPixelsBlackout();
@@ -1700,6 +1702,20 @@ static void timelineDispatchCommand(const char *command) {
     }
     return;
   }
+  char reason[48] = "NODE_NOT_READY";
+  if (!showCueNodeReady(command, reason, sizeof(reason))) {
+    gRuntime.failActiveShow(reason, millis(), &gEngine);
+    return;
+  }
+  if (!strncmp(command, "AUDIO:NODE:", 11)) {
+    char reply[96] = {};
+    if (!audioNodeLinkHandleCommand(command, reply, sizeof(reply)) ||
+        !strncmp(reply, "REJECTED:", 9) || !strncmp(reply, "ERR:", 4)) {
+      if (reply[0]) sendCommandReply(reply);
+      gRuntime.failActiveShow("AUDIO_CUE_REJECTED", millis(), &gEngine);
+    }
+    return;
+  }
   handleCommand(String(command));
 }
 
@@ -1958,6 +1974,13 @@ void loop() {
   stageAudioLoop();
   stageAmbienceLoop();
   audioNodeLinkLoop();
+  const uint32_t audioFailures = audioNodeLinkStatus().executionReceiptFailures;
+  if (audioFailures != sAudioReceiptFailureSeen) {
+    sAudioReceiptFailureSeen = audioFailures;
+    // No replay of a possibly executed cue. Abort instead of silently running
+    // out of sync. The physical emergency latch still has priority.
+    gRuntime.failActiveShow("AUDIO_EXECUTION_UNVERIFIED", millis(), &gEngine);
+  }
   lampNodeLinkLoop();
   pixelNodeLinkLoop();
   emergencyNodeLinkLoop();

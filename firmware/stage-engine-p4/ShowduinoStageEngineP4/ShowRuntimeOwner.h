@@ -21,6 +21,8 @@ struct ShowRuntimeOwner {
   ShowRuntimeSendFn sendFn = nullptr;
   uint32_t lastBroadcastMs = 0;
   bool tlLoadOpen = false;
+  uint16_t activeFirstCue = 0;
+  uint32_t lastDependencyCheckMs = 0;
   using CueReadyFn = bool (*)(const char *, char *, size_t);
   using ResetOutputsFn = void (*)(const char *);
   CueReadyFn cueReadyFn = nullptr;
@@ -140,6 +142,26 @@ struct ShowRuntimeOwner {
     lastBroadcastMs = millis();
   }
 
+  // A delivery/readiness failure is a normal show fault, not an emergency
+  // clear or resume. Stop the clock and reset outputs; require a fresh load/run.
+  bool failActiveShow(const char *reason, uint32_t nowMs, ShowEngineState *legacy) {
+    if (rt.emergency || rt.state == SHOW_STATE_EMERGENCY_STOP ||
+        (legacy && legacy->emergency == EmergencyState::Active) ||
+        (rt.state != SHOW_STATE_RUNNING && rt.state != SHOW_STATE_PAUSED)) return false;
+    timeline.Stop();
+    syncFromTimeline();
+    resetOutputs("CUE_DELIVERY_FAILED");
+    rt.aborted = 1;
+    setError(reason, nowMs);
+    syncLegacyShow(legacy);
+    if (sendFn) {
+      char line[80];
+      snprintf(line, sizeof(line), "SHOW:FAILED:%s", reason ? reason : "CUE_DELIVERY");
+      sendFn(line);
+    }
+    return true;
+  }
+
   void onFinished() {
     uint32_t now = millis();
     syncFromTimeline();
@@ -152,6 +174,18 @@ struct ShowRuntimeOwner {
   }
 
   void service(uint32_t nowMs, ShowEngineState *legacy) {
+    if ((rt.state == SHOW_STATE_RUNNING || rt.state == SHOW_STATE_PAUSED) &&
+        !rt.emergency && cueReadyFn && nowMs - lastDependencyCheckMs >= 250UL) {
+      lastDependencyCheckMs = nowMs;
+      for (uint16_t i = activeFirstCue; i < timeline.cueTotal(); ++i) {
+        const TimelineCue *cue = timeline.cueAt(i);
+        char reason[48] = "NODE_NOT_READY";
+        if (cue && !cueReadyFn(cue->command, reason, sizeof(reason))) {
+          failActiveShow(reason, nowMs, legacy);
+          return;
+        }
+      }
+    }
     timeline.Update();
     syncFromTimeline();
 
@@ -318,6 +352,8 @@ struct ShowRuntimeOwner {
     if (resume) {
       timeline.Resume();
     } else {
+      activeFirstCue = 0;
+      lastDependencyCheckMs = nowMs;
       resetOutputs("SHOW_START");
       timeline.Start();
     }
@@ -357,6 +393,8 @@ struct ShowRuntimeOwner {
     if (rt.state == SHOW_STATE_IDLE || rt.state == SHOW_STATE_FINISHED) {
       if (!transitionLogged(SHOW_STATE_SHOW_LOADED, nowMs)) return false;
     }
+    activeFirstCue = first;
+    lastDependencyCheckMs = nowMs;
     resetOutputs("SCENE_RESTART");
     if (!timeline.StartAt(timeMs)) return false;
     rt.aborted = 0;
