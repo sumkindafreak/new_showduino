@@ -35,6 +35,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check out canonical Studio source
+        uses: actions/checkout@v4
+        with:
+          repository: sumkindafreak/showduino.com
+          # Keep compiler parity reproducible while website PR #100 is under review.
+          ref: 5aedf2f90065433efd3cc16e581abdfe03396973
+          path: _studio-canonical
+          persist-credentials: false
       - name: S3 embedded Studio pixel-segment regression checks
         run: node tools/studio-overlay-tests/segment-parity.cjs
       - name: Production format, store, runtime, SHDO compiler and Studio export compatibility
