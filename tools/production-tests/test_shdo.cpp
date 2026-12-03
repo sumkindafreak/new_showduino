@@ -169,6 +169,16 @@ int main() {
                                          pixelCues, 32, &pixelCount, err, sizeof(err));
   expect(pixelOk == SHDO_OK, "pixel-node SHDO compiles");
   expect(pixelCount >= 9, "pixel-node emits segment command chain");
+  {
+    std::string badFx(kPixelNode);
+    badFx.replace(badFx.find("FLICKER"), std::strlen("FLICKER"), "NO_SUCH_EFFECT");
+    ShdoManifest rejectedManifest{};
+    ShdoCue unused[32]{};
+    uint16_t rejectedCount = 99;
+    expect(shdoCompile(badFx.data(), badFx.size(), &rejectedManifest, unused, 32,
+                       &rejectedCount, err, sizeof(err)) == SHDO_UNSUPPORTED_ACTION && rejectedCount == 0,
+           "an unknown pixel effect cannot publish a partial command chain");
+  }
   bool sawNodePrefix = false;
   bool sawFlicker = false;
   for (uint16_t i = 0; i < pixelCount; ++i) {

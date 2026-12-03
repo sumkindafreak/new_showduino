@@ -14,6 +14,7 @@
 #include "showduino_audio_node.h"
 #include "showduino_lamp_node.h"
 #include "showduino_pixel_node.h"
+#include "showduino_pixel_fx.h"
 #include "showduino_mosfet_node.h"
 
 /*
@@ -769,6 +770,11 @@ static bool shdoCompilePixel(const ShdoClip &clip, const ShdoDevice *device,
   const uint32_t randomness = shdoClampU32(clip.params.randomness, 0, 100, 0);
   char fx[24];
   shdoEffectToken(clip.params.effect, fx, sizeof(fx));
+  ShowduinoPixelFx effect;
+  if (!showduinoPixelFxFromName(fx, &effect)) {
+    *status = SHDO_UNSUPPORTED_ACTION;
+    return false;
+  }
   char cmd[SHOWDUINO_SHDO_CMD_MAX];
   auto add = [&](const char *line) -> bool {
     return shdoAddCue(cues, count, clip.startMs, cueType, line, status);
