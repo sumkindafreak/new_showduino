@@ -703,8 +703,9 @@ static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen
   if (prefix("AUDIO:NODE:")) {
     const auto &node = audioNodeLinkStatus();
     if (!sCommsLinkUp || !node.online) return fail("AUDIO");
-    if (prefix("AUDIO:NODE:PIXEL:") && (!node.pixelReady || node.pixelEmergency))
-      return fail("AUDIO_PIXEL");
+    if (prefix("AUDIO:NODE:PIXEL:")) {
+      if (!node.pixelReady || node.pixelEmergency) return fail("AUDIO_PIXEL");
+    } else if (!node.executionReady) return fail("AUDIO_EXECUTION_SESSION");
     return true;
   }
   if (prefix("PIXEL:NODE:")) {
