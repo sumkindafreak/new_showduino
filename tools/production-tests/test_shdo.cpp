@@ -120,6 +120,15 @@ int main() {
   const ShdoStatus weak = shdoCompile(kWeakSafety, std::strlen(kWeakSafety), &manifest, cues, 8,
                                       &count, err, sizeof(err));
   expect(weak == SHDO_SAFETY_WEAKENED, "rejects autoResume");
+  {
+    const char *missing = R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"missing","name":"Missing"},"clips":[{"id":"x","startMs":0,"type":"test"}]})";
+    const char *empty = R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"empty","name":"Empty"},"safety":{},"clips":[{"id":"x","startMs":0,"type":"test"}]})";
+    for (const char *doc : {missing, empty}) {
+      uint16_t count = 0;
+      expect(shdoCompile(doc, strlen(doc), &manifest, cues, 8, &count, err, sizeof(err)) == SHDO_SAFETY_WEAKENED,
+             "missing or empty safety declaration refused");
+    }
+  }
 
   static const char *kPixelNode =
       "{\n"
@@ -617,7 +626,7 @@ int main() {
   // Exercise action member order through the public compiler, not a parser mock.
   {
     auto actionDocument = [](const std::string &action) {
-      return std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"action_order","name":"Action order"},"devices":[{"id":"sound","type":"audio-node","binding":{"route":"audio-node","nodeId":"AUDIO-01"}}],"clips":[{"id":"sound_cue","type":"audio","targetDeviceId":"sound","startMs":1000,"durationMs":1000,"action":)") + action + "}]}";
+      return std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},"project":{"id":"action_order","name":"Action order"},"devices":[{"id":"sound","type":"audio-node","binding":{"route":"audio-node","nodeId":"AUDIO-01"}}],"clips":[{"id":"sound_cue","type":"audio","targetDeviceId":"sound","startMs":1000,"durationMs":1000,"action":)") + action + "}]}";
     };
     for (const char *action : {
          R"({"type":"audio","value":"fallback.wav","params":{"file":"explicit.wav","volume":34}})",
@@ -653,7 +662,7 @@ int main() {
         const std::string member = actionParams
             ? std::string(R"("action":{"type":"mosfet","params":)") + params + "}"
             : std::string(R"("params":)") + params;
-        const std::string doc = std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"mosfet_off","name":"MOSFET off"},"devices":[{"id":"smoke","type":"mosfet","binding":{"route":"mosfet-node","nodeId":"MOSFET-01"}}],"clips":[{"id":"off","type":"mosfet","targetDeviceId":"smoke","startMs":123,"durationMs":1000,)") + member + "}]}";
+        const std::string doc = std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},"project":{"id":"mosfet_off","name":"MOSFET off"},"devices":[{"id":"smoke","type":"mosfet","binding":{"route":"mosfet-node","nodeId":"MOSFET-01"}}],"clips":[{"id":"off","type":"mosfet","targetDeviceId":"smoke","startMs":123,"durationMs":1000,)") + member + "}]}";
         ShdoManifest m{}; ShdoCue c[8]{}; uint16_t n = 0;
         const auto status = shdoCompile(doc.c_str(), doc.size(), &m, c, 8, &n, err, sizeof(err));
         expect(status == SHDO_OK, "MOSFET state fixture compiles");
