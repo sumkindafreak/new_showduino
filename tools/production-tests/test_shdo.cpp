@@ -706,6 +706,9 @@ int main() {
     expect(!oldStop&&newStop&&bedStop,"older clip cannot stop newer same-file playback; independent ambience stops normally");
     expect(compile(clip("bad","sound","wrong.ogg",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject unsupported audio extension at compile");
     expect(compile(clip("bad","sound","bad name.wav",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject invalid audio path at compile");
+    auto badVolume=clip("bad","sound","valid.wav",0,100);
+    badVolume.replace(badVolume.find("\"volume\":60"),11,"\"volume\":101");
+    expect(compile(badVolume,c,&n)==SHDO_UNSUPPORTED_ACTION,"reject volume 101 instead of silently playing full volume");
   }
 
   return failures ? 1 : 0;
