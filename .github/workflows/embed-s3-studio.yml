@@ -65,6 +65,16 @@ jobs:
           sources = set(studio.get('sourceFiles') or [])
           assert 'js/studio-ollie-ux.js' in sources, sources
           assert 'js/studio-testing-hardening.js' in sources, sources
+          canonical = {
+              'js/studio-package.js', 'js/studio-deploy.js', 'js/showduino-pixel-authoring.js',
+              'js/shdo_model.js', 'js/studio-firmware-limits.js', 'js/studio-audio-check.js',
+              'js/showduino-pixel-constants.js',
+          }
+          assert canonical <= sources, canonical - sources
+          overlays = set(studio.get('overlayFiles') or [])
+          assert not (canonical & overlays), canonical & overlays
+          assert len(studio.get('commit', '')) == 40, studio
+
           print('Embedded canonical Studio:', studio.get('commit', '')[:12], studio.get('assetCount'), 'assets')
           PY
 
