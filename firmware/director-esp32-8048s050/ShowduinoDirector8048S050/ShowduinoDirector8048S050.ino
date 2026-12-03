@@ -107,6 +107,8 @@ bool emergencyLocked = false;
 bool espNowReady = false;
 bool linkLostLogged = false;
 bool syncRequested = false;
+uint32_t lastStateSyncRequestMs = 0;
+constexpr uint32_t STATE_SYNC_RETRY_MS = 5000;
 bool runtimeQuerySent = false;
 uint32_t txCount = 0;
 uint32_t rxCount = 0;
@@ -333,7 +335,7 @@ void applyLinkState(uint8_t state) {
     ui.markRelayStaleUnknown();
     syncRequested = false;
     runtimeQuerySent = false;
-    ui.setSynchronising(false);
+    ui.endSnapshot();
     gShowMirror.stageConnected = 0;
   } else if (state == LINK_READY && prev != LINK_READY) {
     SD_LOGI("DIRECTOR", "Comms online");
@@ -428,6 +430,9 @@ void handleStageLine(String line) {
   }
 
   if (line == SHOWDUINO_WIRE_SNAPSHOT_BEGIN) {
+    // Recover unsolicited snapshots too if their closing packet is lost.
+    if (!syncRequested) lastStateSyncRequestMs = millis();
+    syncRequested = true;
     ui.beginSnapshot();
     return;
   }
@@ -858,7 +863,12 @@ bool sendToStage(const String &command) {
 }
 
 void requestStateSync() {
-  if (syncRequested) return;
+  if (linkState != LINK_READY) return;
+  const uint32_t now = millis();
+  if (syncRequested && uint32_t(now - lastStateSyncRequestMs) < STATE_SYNC_RETRY_MS) return;
+  // Set the deadline before sending: sendToStage can drain snapshot replies.
+  lastStateSyncRequestMs = now;
+  if (syncRequested) ui.appendLog("Sync retry - awaiting complete Stage snapshot");
   syncRequested = true;
   ui.setSynchronising(true);
   ui.appendLog("Sync: STATUS:REQUEST + SHOW:STATE? + TIME:REQUEST");
@@ -1758,6 +1768,8 @@ void loop() {
   sendHeartbeatIfDue();
   sendHelloIfNeeded();
   ui.serviceNodeUpdates();
+  // Playback telemetry alone does not complete the full state snapshot.
+  if (syncRequested) requestStateSync();
   unsigned long now = millis();
   unsigned long elapsed = now - lastLvglTickMs;
   lastLvglTickMs = now;

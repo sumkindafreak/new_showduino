@@ -51,3 +51,43 @@ calls = run({ accepted: false });
 assert.ok(calls.includes('failed'));
 assert.equal(calls.filter(x => x === 'SHOW:STATE?').length, 1);
 console.log('PASS Live Status button: dispatch, playback query, duplicate press and offline/rejected send');
+
+const retryMs = Number(sketch.match(/STATE_SYNC_RETRY_MS = (\d+);/)[1]);
+assert.equal(retryMs, 5000, 'match the bench snapshot retry interval');
+const syncBody = sketch.match(/void requestStateSync\(\) \{([\s\S]*?)\n\}/)[1]
+  .replace('const uint32_t now', 'const now')
+  .replace('uint32_t(now - lastStateSyncRequestMs)', '((now - lastStateSyncRequestMs) >>> 0)');
+const requested = [];
+const sync = vm.createContext({
+  linkState: 0, LINK_READY: 1, now: 100, syncRequested: false,
+  lastStateSyncRequestMs: 0, STATE_SYNC_RETRY_MS: retryMs, runtimeQuerySent: false,
+  SHOWDUINO_LEGACY_STATUS_REQUEST: 'STATUS:REQUEST',
+  SHOW_STATE_QUERY: 'SHOW:STATE?',
+  SHOWDUINO_LEGACY_TIME_REQUEST: 'TIME:REQUEST',
+  millis() { return sync.now; },
+  ui: { setSynchronising() {}, appendLog() {} },
+  sendToStage(command) {
+    assert.equal(sync.lastStateSyncRequestMs, sync.now, 'deadline is recorded before sending');
+    requested.push(command);
+  },
+});
+vm.runInContext(`function requestStateSync() {${syncBody}}`, sync);
+const request = () => vm.runInContext('requestStateSync()', sync);
+request();
+assert.equal(requested.length, 0, 'offline link cannot request snapshots');
+sync.linkState = 1;
+request();
+assert.deepEqual(requested, ['STATUS:REQUEST', 'SHOW:STATE?', 'TIME:REQUEST']);
+sync.now = 5099;
+request();
+assert.equal(requested.length, 3, 'wait the full interval before retrying');
+sync.now = 5100;
+request();
+assert.equal(requested.length, 6, 'retry sends only status, show state and time queries');
+sync.lastStateSyncRequestMs = 0xffffff00;
+sync.now = 0x1300;
+request();
+assert.equal(requested.length, 9, 'retry remains valid across millis rollover');
+assert.match(sketch, /if \(syncRequested\) requestStateSync\(\);/);
+assert.match(sketch, /if \(line == SHOWDUINO_WIRE_SNAPSHOT_END\) \{[\s\S]*?syncRequested = false;/);
+console.log('PASS incomplete Director snapshots recover without replaying show commands');

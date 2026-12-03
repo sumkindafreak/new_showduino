@@ -58,6 +58,7 @@ jobs:
           node tools/director-tests/test_p4_outputs.cjs
           node tools/director-tests/test_bus_assignments.cjs
           node tools/director-tests/test_emergency_reconnect.cjs
+          node tools/director-tests/test_live_status_refresh.cjs
           node tools/director-tests/test_estop_production.cjs
           node tools/audio-node-tests/test_live_headphones.cjs
           node tools/audio-node-tests/test_codec_playback.cjs
