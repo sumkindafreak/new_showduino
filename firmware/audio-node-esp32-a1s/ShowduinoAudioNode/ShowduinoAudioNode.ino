@@ -81,6 +81,9 @@ static void onEspNowCommand(const char *command, uint32_t sequence) {
         audioEspNowSend(reply, sequence);
         return;
       }
+      char receipt[64];
+      snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%lu:RECEIVED", (unsigned long)sequence);
+      audioEspNowSend(receipt, sequence);
       command = inner;
     } else {
       // An unsequenced safety STOP invalidates queued wrapped commands.
