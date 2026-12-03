@@ -143,7 +143,7 @@
 // MUST stay off. This touchscreen Director has no P4 UART.
 // Product path is wireless ESP-NOW to a separate standalone S3 Comms Controller.
 #define SHOWDUINO_USE_UART_FALLBACK 0
-#define SHOWDUINO_ESPNOW_CHANNEL 1
+#include "../../../protocol/showduino_radio.h"
 /* Magic / wire version / command max: protocol/showduino_protocol_version.h */
 #include "../../../protocol/showduino_protocol_version.h"
 

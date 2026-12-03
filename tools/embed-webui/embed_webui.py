@@ -21,6 +21,7 @@ import os
 import posixpath
 import re
 import sys
+import subprocess
 import urllib.request
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -42,6 +43,7 @@ OUT_JSON = os.path.join(os.path.dirname(__file__), "last-build.json")
 OVERLAY_DIR = os.path.join(ROOT, "web", "studio-v4-overlay")
 AUTHORING_REPO = "sumkindafreak/showduino.com"
 AUTHORING_REF = os.environ.get("SHOWDUINO_AUTHORING_REF", "main")
+AUTHORING_ROOT = os.environ.get("SHOWDUINO_AUTHORING_ROOT", "").strip()
 AUTHORING_COMMIT_OVERRIDE = os.environ.get("SHOWDUINO_AUTHORING_COMMIT", "").strip()
 AUTHORING_DYNAMIC_FILES = ("css/studio-mobile-v4.css",)
 
@@ -156,6 +158,13 @@ def fetch_bytes(url: str, timeout: int = 25) -> bytes:
 
 
 def resolve_authoring_commit() -> str:
+    if AUTHORING_ROOT:
+        sha = subprocess.check_output(["git", "-C", AUTHORING_ROOT, "rev-parse", "HEAD"], text=True).strip()
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise RuntimeError("Invalid checked-out Studio commit")
+        if AUTHORING_COMMIT_OVERRIDE and sha != AUTHORING_COMMIT_OVERRIDE:
+            raise RuntimeError("Checked-out Studio differs from requested commit")
+        return sha
     if AUTHORING_COMMIT_OVERRIDE:
         return AUTHORING_COMMIT_OVERRIDE
     api = f"https://api.github.com/repos/{AUTHORING_REPO}/commits/{AUTHORING_REF}"
@@ -178,7 +187,8 @@ def list_overlay_files() -> list[str]:
         for name in filenames:
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, OVERLAY_DIR).replace("\\", "/")
-            out.append(rel)
+            if os.path.splitext(rel)[1].lower() in MIME:
+                out.append(rel)
     return sorted(out)
 
 
@@ -196,6 +206,9 @@ def load_authoring_file(commit: str, path: str) -> bytes:
 
 def fetch_authoring_file(commit: str, path: str) -> bytes:
     try:
+        if AUTHORING_ROOT:
+            # Read the exact committed bytes rather than mutable working files.
+            return subprocess.check_output(["git", "-C", AUTHORING_ROOT, "show", f"{commit}:{path.lstrip(chr(47))}"])
         return fetch_bytes(authoring_raw_url(commit, path))
     except Exception as exc:
         raise RuntimeError(f"Could not fetch canonical Studio file {path} at {commit[:12]}: {exc}") from exc

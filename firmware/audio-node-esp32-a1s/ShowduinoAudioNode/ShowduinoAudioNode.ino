@@ -6,6 +6,8 @@
 */
 
 #include <Arduino.h>
+#include <esp_random.h>
+#include "../../../protocol/showduino_audio_execution.h"
 #include "BoardConfig.h"
 #include "src/AudioCodec.h"
 #include "src/AudioStorage.h"
@@ -25,10 +27,79 @@
 #include "../../../protocol/showduino_audio_node.h"
 
 static String sUsbLine;
+static ShowduinoAudioExecution::Session sExecution;
+static uint32_t sLastExecutionToken = 0;
 
 static void onEspNowCommand(const char *command, uint32_t sequence) {
   SD_LOGT("ESPNOW", "RX seq=%lu cmd=%s", (unsigned long)sequence,
           command ? command : "");
+  if (!command || !*command) return;
+  using namespace ShowduinoAudioExecution;
+  if (audioOwnerMode() != SHOWDUINO_OWNER_SHOW_CONTROLLED) sExecution.clear();
+  const char *sessionPrefix = SessionRequestPrefix;
+  if (!strncmp(command, sessionPrefix, strlen(sessionPrefix))) {
+    uint32_t request;
+    const char *arg = command + strlen(sessionPrefix);
+    if (strlen(arg) != 8 || !hex8(arg, request) ||
+        audioOwnerMode() != SHOWDUINO_OWNER_SHOW_CONTROLLED) return;
+    if (sExecution.request != request || !sExecution.token) {
+      uint32_t token;
+      do { token = esp_random(); } while (!token || token == sLastExecutionToken);
+      sLastExecutionToken = token;
+      sExecution.open(request, token);
+    }
+    char reply[64];
+    snprintf(reply, sizeof(reply), "%s%08lx:%08lx", SessionReplyPrefix,
+             (unsigned long)request, (unsigned long)sExecution.token);
+    audioEspNowSend(reply, sequence);
+    return;
+  }
+  uint32_t token = 0;
+  const char *inner = nullptr;
+  const bool wrapped = unwrap(command, token, inner);
+  if (!strncmp(command, "X:", 2) && !wrapped) return;
+  const char *candidate = wrapped ? inner : command;
+  char arg[SHOWDUINO_AUDIO_PATH_MAX + 1];
+  int vol = -1, fade = -1, pri = -1;
+  const auto cmd = showduino_audio_parse_command_ex(candidate, arg, sizeof(arg), &vol, &fade, &pri);
+  if (wrapped || showduino_audio_cmd_theatrical(cmd)) {
+    // Legacy STOP remains a conservative fallback; all energising/playback
+    // requests from Show must carry the current execution token.
+    if (!wrapped && cmd != SHOWDUINO_AUDIO_CMD_STOP) {
+      audioEspNowSend("AUDIO:EXEC:SESSION_REQUIRED", sequence);
+      return;
+    }
+    if (wrapped) {
+      if (!showduino_audio_cmd_theatrical(cmd) ||
+          audioOwnerMode() != SHOWDUINO_OWNER_SHOW_CONTROLLED) return;
+      const auto result = sExecution.inspect(token, sequence, inner);
+      if (result != Session::Accepted) {
+        char reply[64];
+        snprintf(reply, sizeof(reply), "AUDIO:EXEC:%08lx:%lu:%s", (unsigned long)token, (unsigned long)sequence,
+                 result == Session::Duplicate ? "DUPLICATE" :
+                 result == Session::Stale ? "STALE" : "WRONG_SESSION");
+        audioEspNowSend(reply, sequence);
+        return;
+      }
+      char receipt[64];
+      snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:RECEIVED", (unsigned long)token, (unsigned long)sequence);
+      audioEspNowSend(receipt, sequence);
+      if (showduino_audio_cmd_starts_asset(cmd)) {
+        bool started = false;
+        audioCommandApply(inner, sequence, SHOWDUINO_CMD_ORIGIN_SHOW, &started);
+        snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:%s",
+                 (unsigned long)token, (unsigned long)sequence, started ? "STARTED" : "FAILED");
+        audioEspNowSend(receipt, sequence);
+        return;
+      }
+      command = inner;
+    } else {
+      // An unsequenced safety STOP invalidates queued wrapped commands.
+      sExecution.clear();
+    }
+  }
+  if (!strncmp(command, "EMERGENCY:STOP", 15) ||
+      !strncmp(command, "EMERGENCY:CLEAR", 16)) sExecution.clear();
   const bool emergency = !strncmp(command, "EMERGENCY:STOP", 15) ||
                          !strncmp(command, "EMERGENCY:CLEAR", 16) ||
                          !strncmp(command, "EMERGENCY:PIXEL", 15);
@@ -141,6 +212,7 @@ void setup() {
 
 void loop() {
   const uint32_t t0 = micros();
+  if (audioOwnerMode() != SHOWDUINO_OWNER_SHOW_CONTROLLED) sExecution.clear();
   audioEspNowProcessCommands();
   pollUsb();
   pollButtons();

@@ -11,8 +11,10 @@
 
 #include "showduino_version.h"
 #include "showduino_ambience_command.h"
+#include "showduino_audio_node.h"
 #include "showduino_lamp_node.h"
 #include "showduino_pixel_node.h"
+#include "showduino_pixel_fx.h"
 #include "showduino_mosfet_node.h"
 
 /*
@@ -303,6 +305,8 @@ struct ShdoParams {
   bool haveR, haveG, haveB;
   bool haveLength, haveCount;
   bool haveDuty;
+  bool state;
+  bool haveState;
   uint32_t segment;
   bool haveSegment;
 };
@@ -504,6 +508,9 @@ static bool shdoParseParams(ShdoJson &r, ShdoParams *params) {
     } else if (strcmp(key, "duty") == 0) {
       if (!r.u32(&params->duty)) return false;
       params->haveDuty = true;
+    } else if (strcmp(key, "state") == 0) {
+      if (!r.boolean(&params->state)) return false;
+      params->haveState = true;
     } else if (strcmp(key, "pulseMs") == 0) {
       if (!r.u32(&params->pulseMs)) return false;
     } else if (strcmp(key, "fadeInMs") == 0) {
@@ -763,6 +770,11 @@ static bool shdoCompilePixel(const ShdoClip &clip, const ShdoDevice *device,
   const uint32_t randomness = shdoClampU32(clip.params.randomness, 0, 100, 0);
   char fx[24];
   shdoEffectToken(clip.params.effect, fx, sizeof(fx));
+  ShowduinoPixelFx effect;
+  if (!showduinoPixelFxFromName(fx, &effect)) {
+    *status = SHDO_UNSUPPORTED_ACTION;
+    return false;
+  }
   char cmd[SHOWDUINO_SHDO_CMD_MAX];
   auto add = [&](const char *line) -> bool {
     return shdoAddCue(cues, count, clip.startMs, cueType, line, status);
@@ -863,6 +875,12 @@ static bool shdoCompileMosfet(const ShdoClip &clip, const ShdoDevice *device,
     return shdoAddCue(cues, count, t, "MOSFET", line, status);
   };
 
+  // Explicit OFF overrides duty, mode and timing. Never schedule a stale end cue.
+  if (clip.params.haveState && !clip.params.state) {
+    shdoFormatCommand(cmd, sizeof(cmd), "MOSFET:NODE:%s:OUT:%u:OFF", nid, (unsigned)ch);
+    return addAt(clip.startMs, cmd);
+  }
+
   if (strcmp(mode, "pulse") == 0) {
     uint32_t pulseMs = clip.params.pulseMs ? clip.params.pulseMs : clip.durationMs;
     if (!pulseMs) pulseMs = 500;
@@ -920,7 +938,11 @@ static bool shdoCompileMosfet(const ShdoClip &clip, const ShdoDevice *device,
 }
 
 static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
-                             ShdoCue *cues, uint16_t *count, ShdoStatus *status) {
+                             bool emitEndStop, ShdoCue *cues, uint16_t *count, ShdoStatus *status) {
+  if (clip.params.volume > 100) {
+    *status = SHDO_UNSUPPORTED_ACTION;
+    return false;
+  }
   if (!device) {
     *status = SHDO_MISSING_DEVICE;
     return false;
@@ -943,7 +965,7 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
         (unsigned long)shdoClampU32(clip.params.volume, 0, 100, 100));
     if (!shdoAddCue(cues, count, clip.startMs, "AMBIENCE", volume, status) ||
         !shdoAddCue(cues, count, clip.startMs, "AMBIENCE", cmd, status)) return false;
-    if (clip.durationMs > 0 && !shdoAddCue(cues, count,
+    if (emitEndStop && clip.durationMs > 0 && !shdoAddCue(cues, count,
         clip.startMs + clip.durationMs, "AMBIENCE", "AMBIENCE:STOP", status)) return false;
     return true;
   }
@@ -951,7 +973,15 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
     *status = SHDO_UNSUPPORTED_DEVICE;
     return false;
   }
-  if (!clip.params.file[0] || strstr(clip.params.file, "..")) {
+  // Command-length failure takes precedence over path format; the existing
+  // diagnostics and 63-byte wire boundary remain stable.
+  if (strlen(clip.params.file) + strlen("AUDIO:NODE:PLAY:") >= SHOWDUINO_SHDO_CMD_MAX) {
+    *status = SHDO_COMMAND_TOO_LONG;
+    return false;
+  }
+  // Validate against the same path rule used at the actual Audio Node.
+  char resolved[SHOWDUINO_AUDIO_PATH_MAX + 1];
+  if (showduino_audio_resolve_asset_path(clip.params.file, resolved, sizeof(resolved)) != SHOWDUINO_AUDIO_PATH_OK) {
     *status = SHDO_UNSUPPORTED_ACTION;
     return false;
   }
@@ -962,7 +992,7 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
   shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:%s:%s",
            clip.params.loop ? "LOOP" : "PLAY", clip.params.file);
   if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
-  if (clip.durationMs > 0) {
+  if (emitEndStop && clip.durationMs > 0) {
     if (!shdoAddCue(cues, count, clip.startMs + clip.durationMs, "AUDIO",
                     "AUDIO:NODE:STOP", status)) {
       return false;
@@ -1082,12 +1112,13 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
   char runtimeAuthority[40] = {};
   char transport[40] = {};
   bool seenSafety = false;
-  bool autoResume = false;
-  bool requiresManualClear = true;
+  bool seenProductionCannotDisable = false;
+  bool autoResume = true;
+  bool requiresManualClear = false;
   bool productionCannotDisable = true;
-  bool stopTimeline = true;
-  char pixelOverride[24] = "all-white";
-  char policy[40] = "firmware-authoritative";
+  bool stopTimeline = false;
+  char pixelOverride[24] = {};
+  char policy[40] = {};
   ShdoManifest manifest{};
   ShdoDevice devices[SHOWDUINO_SHDO_MAX_DEVICES]{};
   uint8_t deviceCount = 0;
@@ -1200,6 +1231,7 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
         }
       }
     } else if (strcmp(key, "safety") == 0) {
+      if (seenSafety) return fail(SHDO_SAFETY_WEAKENED, "duplicate safety object");
       seenSafety = true;
       if (!r.take('{')) return fail(SHDO_SAFETY_WEAKENED, "invalid safety object");
       bool safetyDone = false;
@@ -1218,6 +1250,7 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
             if (!r.boolean(&declared)) {
               return fail(SHDO_SAFETY_WEAKENED, "invalid productionCannotDisable");
             }
+            seenProductionCannotDisable = true;
             if (!declared) productionCannotDisable = false;
           } else if (strcmp(skey, "emergency") == 0) {
             if (!r.take('{')) return fail(SHDO_SAFETY_WEAKENED, "invalid emergency object");
@@ -1252,7 +1285,8 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
                   if (!r.boolean(&declared)) {
                     return fail(SHDO_SAFETY_WEAKENED, "invalid productionCannotDisable");
                   }
-                  if (!declared) productionCannotDisable = false;
+                  seenProductionCannotDisable = true;
+            if (!declared) productionCannotDisable = false;
                 } else if (!r.skipValue()) {
                   return fail(SHDO_INVALID_JSON, "invalid emergency field");
                 }
@@ -1334,7 +1368,9 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
                   "transport must be the dedicated Communications S3");
     }
   }
-  if (seenSafety) {
+  if (!seenSafety || !seenProductionCannotDisable)
+    return fail(SHDO_SAFETY_WEAKENED, "explicit safety policy is required");
+  {
     if (autoResume || !requiresManualClear || !productionCannotDisable ||
         !stopTimeline || strcmp(pixelOverride, "all-white") != 0 ||
         strcmp(policy, "firmware-authoritative") != 0) {
@@ -1407,7 +1443,23 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
                                 : shdoStatusName(status));
       }
     } else if (strcmp(type, "audio") == 0) {
-      if (!shdoCompileAudio(clip, device, cueBuf, &compiled, &status)) {
+      // Each audio route is a single physical playback voice. Once a later
+      // authored clip starts, the earlier clip no longer owns the global STOP.
+      // Separate P4 ambience and foreground Audio Node remain independent.
+      bool emitEndStop = true;
+      if (device && clip.durationMs) {
+        const uint64_t end = (uint64_t)clip.startMs + clip.durationMs;
+        for (uint16_t j = i + 1; j < clipCount && clips[j].startMs < end; ++j) {
+          const ShdoClip &later = clips[j];
+          if (!later.enabled || later.command[0] || strcmp(later.type, "audio")) continue;
+          const ShdoDevice *other = shdoFindDevice(devices, deviceCount, later.targetDeviceId);
+          if (other && !strcmp(device->route, other->route)) {
+            emitEndStop = false;
+            break;
+          }
+        }
+      }
+      if (!shdoCompileAudio(clip, device, emitEndStop, cueBuf, &compiled, &status)) {
         return fail(status, status == SHDO_MISSING_DEVICE
                                 ? "audio clip is missing a bound Audio Node"
                                 : shdoStatusName(status));

@@ -21,6 +21,42 @@ struct ShowRuntimeOwner {
   ShowRuntimeSendFn sendFn = nullptr;
   uint32_t lastBroadcastMs = 0;
   bool tlLoadOpen = false;
+  uint16_t activeFirstCue = 0;
+  uint32_t lastDependencyCheckMs = 0;
+  using CueReadyFn = bool (*)(const char *, char *, size_t);
+  using ResetOutputsFn = void (*)(const char *);
+  CueReadyFn cueReadyFn = nullptr;
+  ResetOutputsFn resetOutputsFn = nullptr;
+
+  void setOutputHooks(CueReadyFn ready, ResetOutputsFn reset) {
+    cueReadyFn = ready;
+    resetOutputsFn = reset;
+  }
+
+  bool preflight(uint16_t firstCue = 0) {
+    if (tlLoadOpen) {
+      if (sendFn) sendFn("SHOW:START:REJECTED:LOAD_IN_PROGRESS");
+      return false;
+    }
+    if (!cueReadyFn) return true;
+    for (uint16_t i = firstCue; i < timeline.cueTotal(); ++i) {
+      const TimelineCue *cue = timeline.cueAt(i);
+      char reason[48] = "NODE_NOT_READY";
+      if (cue && !cueReadyFn(cue->command, reason, sizeof(reason))) {
+        char reply[80];
+        snprintf(reply, sizeof(reply), "SHOW:START:REJECTED:%s", reason);
+        Serial.printf("[SHOW] %s (cue %u)\n", reply, (unsigned)i);
+        if (sendFn) sendFn(reply);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void resetOutputs(const char *reason) {
+    if (resetOutputsFn && !rt.emergency && rt.state != SHOW_STATE_EMERGENCY_STOP)
+      resetOutputsFn(reason);
+  }
 
   void begin(ShowRuntimeSendFn send) {
     sendFn = send;
@@ -106,9 +142,30 @@ struct ShowRuntimeOwner {
     lastBroadcastMs = millis();
   }
 
+  // A delivery/readiness failure is a normal show fault, not an emergency
+  // clear or resume. Stop the clock and reset outputs; require a fresh load/run.
+  bool failActiveShow(const char *reason, uint32_t nowMs, ShowEngineState *legacy) {
+    if (rt.emergency || rt.state == SHOW_STATE_EMERGENCY_STOP ||
+        (legacy && legacy->emergency == EmergencyState::Active) ||
+        (rt.state != SHOW_STATE_RUNNING && rt.state != SHOW_STATE_PAUSED)) return false;
+    timeline.Stop();
+    syncFromTimeline();
+    resetOutputs("CUE_DELIVERY_FAILED");
+    rt.aborted = 1;
+    setError(reason, nowMs);
+    syncLegacyShow(legacy);
+    if (sendFn) {
+      char line[80];
+      snprintf(line, sizeof(line), "SHOW:FAILED:%s", reason ? reason : "CUE_DELIVERY");
+      sendFn(line);
+    }
+    return true;
+  }
+
   void onFinished() {
     uint32_t now = millis();
     syncFromTimeline();
+    resetOutputs("SHOW_FINISHED");
     if (transitionLogged(SHOW_STATE_FINISHED, now)) {
       Serial.println("[SHOW] COMPLETE");
       if (sendFn) sendFn(SHOW_FINISHED_WIRE);
@@ -117,6 +174,18 @@ struct ShowRuntimeOwner {
   }
 
   void service(uint32_t nowMs, ShowEngineState *legacy) {
+    if ((rt.state == SHOW_STATE_RUNNING || rt.state == SHOW_STATE_PAUSED) &&
+        !rt.emergency && cueReadyFn && nowMs - lastDependencyCheckMs >= 250UL) {
+      lastDependencyCheckMs = nowMs;
+      for (uint16_t i = activeFirstCue; i < timeline.cueTotal(); ++i) {
+        const TimelineCue *cue = timeline.cueAt(i);
+        char reason[48] = "NODE_NOT_READY";
+        if (cue && !cueReadyFn(cue->command, reason, sizeof(reason))) {
+          failActiveShow(reason, nowMs, legacy);
+          return;
+        }
+      }
+    }
     timeline.Update();
     syncFromTimeline();
 
@@ -148,6 +217,7 @@ struct ShowRuntimeOwner {
       if (sendFn) sendFn("REJECTED:SHOW:BUSY");
       return false;
     }
+    resetOutputs("SHOW_LOAD");
     timeline.ClearTimeline();
     timeline.setShowName(name);
     strncpy(rt.showName, name ? name : "", sizeof(rt.showName) - 1);
@@ -165,6 +235,8 @@ struct ShowRuntimeOwner {
   }
 
   bool handleTlBegin(bool emitAck = true) {
+    if (rt.state == SHOW_STATE_RUNNING || rt.state == SHOW_STATE_PAUSED ||
+        rt.state == SHOW_STATE_EMERGENCY_STOP || rt.emergency) return false;
     if (!timeline.BeginMemoryLoad()) return false;
     tlLoadOpen = true;
     if (emitAck && sendFn) sendFn("ACK:SHOW:TL:BEGIN");
@@ -198,6 +270,7 @@ struct ShowRuntimeOwner {
       syncLegacyShow(legacy);
       return false;
     }
+    resetOutputs("TIMELINE_LOAD");
     if (loadedName && loadedName[0]) {
       timeline.setShowName(loadedName);
       strncpy(rt.showName, loadedName, sizeof(rt.showName) - 1);
@@ -229,6 +302,7 @@ struct ShowRuntimeOwner {
       if (sendFn) sendFn("PRODUCTION:UNLOAD:ERROR:BUSY");
       return false;
     }
+    resetOutputs("PRODUCTION_UNLOAD");
     timeline.ClearTimeline();
     timeline.setShowName("");
     rt.showName[0] = '\0';
@@ -265,24 +339,23 @@ struct ShowRuntimeOwner {
       return false;
     }
     if (rt.state != SHOW_STATE_SHOW_LOADED && rt.state != SHOW_STATE_PAUSED &&
-        rt.state != SHOW_STATE_FINISHED) {
-      if (rt.totalCues == 0 && timeline.cueTotal() == 0) {
-        setError("no_timeline", nowMs);
-        syncLegacyShow(legacy);
-        return false;
-      }
-    }
-    if (rt.state == SHOW_STATE_FINISHED) {
-      transitionLogged(SHOW_STATE_SHOW_LOADED, nowMs);
-    }
-    if (rt.state == SHOW_STATE_PAUSED) {
-      timeline.Resume();
-    } else {
-      timeline.Start();
-    }
-    if (!transitionLogged(SHOW_STATE_RUNNING, nowMs)) {
+        rt.state != SHOW_STATE_FINISHED && rt.state != SHOW_STATE_IDLE) {
       if (sendFn) sendFn("REJECTED:SHOW:INVALID_TRANSITION");
       return false;
+    }
+    const bool resume = rt.state == SHOW_STATE_PAUSED;
+    if (!preflight()) return false;
+    if (rt.state == SHOW_STATE_FINISHED || rt.state == SHOW_STATE_IDLE) {
+      if (!transitionLogged(SHOW_STATE_SHOW_LOADED, nowMs)) return false;
+    }
+    if (!transitionLogged(SHOW_STATE_RUNNING, nowMs)) return false;
+    if (resume) {
+      timeline.Resume();
+    } else {
+      activeFirstCue = 0;
+      lastDependencyCheckMs = nowMs;
+      resetOutputs("SHOW_START");
+      timeline.Start();
     }
     syncFromTimeline();
     syncLegacyShow(legacy);
@@ -314,9 +387,15 @@ struct ShowRuntimeOwner {
     if (!canStartScene(timeMs, legacy, fingerprint, revision)) {
       if(sendFn)sendFn("REJECTED:SHOW:SCENE_NOT_READY");return false;
     }
+    uint16_t first = 0;
+    while (first < timeline.cueTotal() && timeline.cueAt(first)->timeMs < timeMs) ++first;
+    if (!preflight(first)) return false;
     if (rt.state == SHOW_STATE_IDLE || rt.state == SHOW_STATE_FINISHED) {
       if (!transitionLogged(SHOW_STATE_SHOW_LOADED, nowMs)) return false;
     }
+    activeFirstCue = first;
+    lastDependencyCheckMs = nowMs;
+    resetOutputs("SCENE_RESTART");
     if (!timeline.StartAt(timeMs)) return false;
     rt.aborted = 0;
     if (!transitionLogged(SHOW_STATE_RUNNING, nowMs)) {timeline.Pause();return false;}
@@ -351,6 +430,7 @@ struct ShowRuntimeOwner {
       if (sendFn) sendFn("REJECTED:SHOW:INVALID_TRANSITION");
       return false;
     }
+    if (!preflight()) return false;
     if (timeline.state() == TimelinePlayState::Paused) {
       timeline.Resume();
     } else if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
@@ -389,6 +469,7 @@ struct ShowRuntimeOwner {
       return true;
     }
 
+    resetOutputs("SHOW_STOP");
     if (rt.state == SHOW_STATE_FINISHED) {
       transitionLogged(SHOW_STATE_IDLE, nowMs);
     } else if (rt.state != SHOW_STATE_IDLE) {

@@ -573,9 +573,13 @@ static inline ShowduinoAudioFail showduino_audio_can_accept(ShowduinoAudioNodeSt
   return SHOWDUINO_AUDIO_FAIL_NONE;
 }
 
-static inline int showduino_audio_cmd_theatrical(ShowduinoAudioCmd cmd) {
+static inline int showduino_audio_cmd_starts_asset(ShowduinoAudioCmd cmd) {
   return cmd == SHOWDUINO_AUDIO_CMD_PLAY || cmd == SHOWDUINO_AUDIO_CMD_LOOP ||
-         cmd == SHOWDUINO_AUDIO_CMD_TEST || cmd == SHOWDUINO_AUDIO_CMD_VOLUME ||
+         cmd == SHOWDUINO_AUDIO_CMD_TEST;
+}
+
+static inline int showduino_audio_cmd_theatrical(ShowduinoAudioCmd cmd) {
+  return showduino_audio_cmd_starts_asset(cmd) || cmd == SHOWDUINO_AUDIO_CMD_VOLUME ||
          cmd == SHOWDUINO_AUDIO_CMD_PAUSE || cmd == SHOWDUINO_AUDIO_CMD_RESUME ||
          cmd == SHOWDUINO_AUDIO_CMD_DUCK || cmd == SHOWDUINO_AUDIO_CMD_UNDUCK ||
          cmd == SHOWDUINO_AUDIO_CMD_STOP;

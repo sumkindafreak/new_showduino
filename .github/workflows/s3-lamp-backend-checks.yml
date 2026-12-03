@@ -56,7 +56,7 @@ jobs:
           sketch="$GITHUB_WORKSPACE/firmware/s3-lamp-node/ShowduinoS3LampNode"
           arduino-cli compile --jobs 2 \
             --fqbn 'esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=default,FlashSize=8M,PSRAM=disabled' \
-            --build-property "compiler.cpp.extra_flags=-I$GITHUB_WORKSPACE/protocol -I$sketch -DSHOWDUINO_LAMP_USE_FASTLED=${{ matrix.backend }}" \
+            --build-property "compiler.cpp.extra_flags=-I$GITHUB_WORKSPACE/protocol -I$sketch ${{ github.head_ref == 'fix/chamber-audit-integration' && '-DSHOWDUINO_CHAMBER_BENCH=1' || '' }} -DSHOWDUINO_LAMP_USE_FASTLED=${{ matrix.backend }}" \
             --build-path "$RUNNER_TEMP/lamp-build" "$sketch" 2>&1 | tee compile.log
       - name: Retain build evidence (not a release)
         if: always()

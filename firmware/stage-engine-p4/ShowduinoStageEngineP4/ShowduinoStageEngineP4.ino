@@ -51,6 +51,7 @@
 #include "../../../protocol/showduino_log.h"
 #include "../../../protocol/showduino_deploy.h"
 #include "src/ProductionDeploy.h"
+#include "../../../protocol/showduino_timeline_transfer.h"
 
 // -----------------------------
 // Serial configuration
@@ -78,12 +79,18 @@ enum class CommandSource : uint8_t {
 };
 
 static void notifyPendingClearSuperseded();
+static bool handleIndexedTimeline(const String &command, uint32_t now);
+static void cancelIndexedTimeline();
+static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen);
+static void showResetOutputs(const char *reason);
 
 // -----------------------------
 // Runtime state
 // -----------------------------
 ShowEngineState gEngine;
 ShowRuntimeOwner gRuntime;
+static ShowduinoTimelineTransfer::Session sIndexedTimeline;
+static uint32_t sAudioReceiptFailureSeen = 0;
 ProductionStore gProductionStore;
 static bool sProductionStoreReady = false;
 static uint32_t sProductionStoreRetryMs = 0;
@@ -680,6 +687,109 @@ static void sendProductionError(const char *operation, ProductionStoreResult res
   sendCommandReply(response);
 }
 
+// Runtime readiness is derived from actual compiled commands, not optional
+// hardware listed in an authoring project. Local P4 cues need no radio peer.
+static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen) {
+  auto fail = [&](const char *family, const char *id = nullptr) -> bool {
+    if (id && id[0]) snprintf(reason, reasonLen, "NODE_NOT_READY:%s:%s", family, id);
+    else snprintf(reason, reasonLen, "NODE_NOT_READY:%s", family);
+    return false;
+  };
+  auto prefix = [&](const char *p) { return strncmp(command, p, strlen(p)) == 0; };
+  auto copyId = [](const char *start, char *id, size_t cap) {
+    const char *end = strchr(start, ':');
+    if (!end || end == start || (size_t)(end - start) >= cap) return false;
+    memcpy(id, start, end - start); id[end - start] = '\0'; return true;
+  };
+  if (prefix("AUDIO:NODE:")) {
+    const auto &node = audioNodeLinkStatus();
+    if (!sCommsLinkUp || !node.online) return fail("AUDIO");
+    if (prefix("AUDIO:NODE:PIXEL:")) {
+      if (!node.pixelReady || node.pixelEmergency) return fail("AUDIO_PIXEL");
+    } else if (!node.executionReady) return fail("AUDIO_EXECUTION_SESSION");
+    return true;
+  }
+  if (prefix("PIXEL:NODE:")) {
+    char id[SHOWDUINO_PIXEL_ID_MAX + 1] = {};
+    if (!copyId(command + strlen("PIXEL:NODE:"), id, sizeof(id))) return fail("PIXEL");
+    const auto *node = pixelNodeLinkFind(id);
+    return (sCommsLinkUp && node && node->online && node->initialised &&
+            strcmp(node->state, "EMERGENCY") != 0) || fail("PIXEL", id);
+  }
+  if (prefix("MOSFET:NODE:")) {
+    char id[SHOWDUINO_MOSFET_ID_MAX + 1] = {};
+    if (!copyId(command + strlen("MOSFET:NODE:"), id, sizeof(id))) return fail("MOSFET");
+    const auto *node = mosfetNodeLinkFind(id);
+    return (sCommsLinkUp && node && node->online && node->owned && !node->emergency) ||
+           fail("MOSFET", id);
+  }
+  if (prefix("LAMP:NODE:") || prefix("LAMP:")) {
+    const auto &node = lampNodeLinkStatus();
+    if (!sCommsLinkUp || !node.online || strcmp(node.state, "EMERGENCY") == 0)
+      return fail("LAMP");
+    if (prefix("LAMP:NODE:LAMP-")) {
+      char id[sizeof(node.logicalId)] = {};
+      if (!copyId(command + strlen("LAMP:NODE:"), id, sizeof(id)) ||
+          strcmp(id, strncmp(node.logicalId, "ID:", 3) == 0 ? node.logicalId + 3 : node.logicalId) != 0) return fail("LAMP", id);
+    }
+    return true;
+  }
+  if (prefix("ESTOP:NODE:") || prefix("EMERGENCY:NODE:")) {
+    const char *target = command + (prefix("ESTOP:NODE:") ? strlen("ESTOP:NODE:") : strlen("EMERGENCY:NODE:"));
+    const EmergencyNodeStatus *node = nullptr;
+    if (strncmp(target, "PIXEL:", 6) == 0) {
+      // Match the link handler: the first online pixel-capable emergency peer.
+      for (uint8_t i = 0; i < SHOWDUINO_EMERGENCY_NODE_MAX_NODES; ++i) {
+        const auto *candidate = emergencyNodeLinkSlot(i);
+        if (candidate && candidate->online && candidate->pixelCapable) {
+          node = candidate; break;
+        }
+      }
+    } else {
+      char id[SHOWDUINO_EMERGENCY_ID_MAX + 1] = {};
+      if (!copyId(target, id, sizeof(id))) return fail("ESTOP_PIXEL");
+      node = emergencyNodeLinkFind(id);
+    }
+    return (sCommsLinkUp && node && node->online && node->pixelReady &&
+            !node->pixelEmergency && !node->latched && !node->inputOpen) ||
+           fail("ESTOP_PIXEL");
+  }
+  return true;
+}
+
+// Normal lifecycle only. Never overwrite the emergency white-pixel override.
+// Remote shutdown is dispatched best-effort until AUD-C01 adds delivery ACKs.
+static void showResetOutputs(const char *reason) {
+  if (emergencyLocked) return;
+  sAudioReceiptFailureSeen = audioNodeLinkStatus().executionReceiptFailures;
+  stageAudioStopShow();
+  stageAmbienceStop();
+  showPixelsBlackout();
+  mosfetNodeLinkAllOff(reason);
+  showduinoIOAllOff(reason);
+  char reply[180] = {};
+  if (audioNodeLinkStatus().online) {
+    audioNodeLinkHandleCommand("AUDIO:NODE:STOP", reply, sizeof(reply));
+    if (audioNodeLinkStatus().pixelCapable)
+      audioNodeLinkHandleCommand("AUDIO:NODE:PIXEL:BLACKOUT", reply, sizeof(reply));
+  }
+  if (lampNodeLinkStatus().online)
+    lampNodeLinkHandleCommand("LAMP:NODE:EXTINGUISH", reply, sizeof(reply));
+  for (uint8_t i = 0; i < SHOWDUINO_PIXEL_NODE_MAX_NODES; ++i) {
+    const auto *node = pixelNodeLinkSlot(i);
+    if (!node || !node->used || !node->online) continue;
+    char off[64]; snprintf(off, sizeof(off), "PIXEL:NODE:%s:BLACKOUT", node->id);
+    pixelNodeLinkHandleCommand(off, reply, sizeof(reply));
+  }
+  for (uint8_t i = 0; i < SHOWDUINO_EMERGENCY_NODE_MAX_NODES; ++i) {
+    const auto *node = emergencyNodeLinkSlot(i);
+    if (!node || !node->used || !node->online || !node->pixelCapable) continue;
+    char off[64]; snprintf(off, sizeof(off), "ESTOP:NODE:%s:PIXEL:BLACKOUT", node->id);
+    emergencyNodeLinkHandleCommand(off, reply, sizeof(reply));
+  }
+  Serial.printf("[SHOW] Normal output reset dispatched (%s)\n", reason);
+}
+
 static void handleProductionCommand(const String &command) {
   const uint32_t now = millis();
 
@@ -721,8 +831,6 @@ static void handleProductionCommand(const String &command) {
     }
     if (gRuntime.handleUnload(now, &gEngine)) {
       gProductionStore.unload();
-      showPixelsBlackout();
-      mosfetNodeLinkAllOff("PRODUCTION_UNLOAD");
       Serial.println("[PRODUCTION] Unloaded");
       sendCommandReply("PRODUCTION:UNLOAD:OK");
     }
@@ -800,8 +908,83 @@ static void handleProductionCommand(const String &command) {
   sendCommandReply("PRODUCTION:ERROR:UNKNOWN_COMMAND");
 }
 
+// Only the P4 may acknowledge a staged cue. A duplicate never appends again.
+static void cancelIndexedTimeline() {
+  if (sIndexedTimeline.active) gRuntime.abortTimelineLoad();
+  sIndexedTimeline.cancel();
+}
+
+static bool handleIndexedTimeline(const String &command, uint32_t now) {
+  using namespace ShowduinoTimelineTransfer;
+  if (!(command.startsWith("SHOW:TL:B:") || command.startsWith("SHOW:TL:I:") ||
+        command.startsWith("SHOW:TL:E:") || command.startsWith("SHOW:TL:A:"))) return false;
+  Packet p;
+  if (!parse(command.c_str(), p)) {
+    sendCommandReply("ERR:SHOW:TL:INDEXED_FRAME"); return true;
+  }
+  if (sIndexedTimeline.expired(now)) cancelIndexedTimeline();
+  auto &session = sIndexedTimeline;
+  if (p.kind == 'A') {
+    if (session.active && p.session == session.id) cancelIndexedTimeline();
+    return true;
+  }
+  if (emergencyLocked || gMaintenanceMode) {
+    cancelIndexedTimeline();
+    sendCommandReply("REJECTED:SHOW:TIMELINE_LOCKED"); return true;
+  }
+  char reply[64];
+  if (p.kind == 'B') {
+    if (session.sameBegin(p) && session.received == 0) {
+      session.touched = now;
+    } else if (session.active || p.session == session.id || !gRuntime.handleTlBegin(false)) {
+      sendCommandReply("REJECTED:SHOW:TIMELINE_BUSY"); return true;
+    } else {
+      session.open(p, now);
+    }
+    ack(reply, sizeof(reply), 'B', session.id, 0, session.hash);
+  } else if (p.kind == 'I') {
+    if (session.next(p)) {
+      if (!gRuntime.handleTlCue(p.time, p.text)) {
+        cancelIndexedTimeline();
+        sendCommandReply("ERR:SHOW:TL:INDEXED_CUE"); return true;
+      }
+      session.accept(p, now);
+    } else if (session.duplicate(p)) {
+      session.touched = now;
+    } else {
+      sendCommandReply("ERR:SHOW:TL:INDEXED_SEQUENCE"); return true;
+    }
+    ack(reply, sizeof(reply), 'I', session.id, session.received, session.hash);
+  } else if (p.kind == 'E') {
+    if (!(session.committed && p.session == session.id && p.value == session.hash)) {
+      if (!session.complete(p)) {
+        sendCommandReply("ERR:SHOW:TL:INDEXED_INTEGRITY"); return true;
+      }
+      if (!gRuntime.handleTlEnd(now, &gEngine, session.name, false)) {
+        cancelIndexedTimeline();
+        sendCommandReply("ERR:SHOW:TL:INDEXED_COMMIT"); return true;
+      }
+      session.finish();
+      gProductionStore.unload();
+      stageAudioPlay(SystemSound::Complete);
+    }
+    ack(reply, sizeof(reply), 'E', session.id, session.received, session.hash);
+  } else return true;
+  sendCommandReply(reply);
+  return true;
+}
+
 void handleShowCommand(const String &command) {
   const uint32_t now = millis();
+
+  if (handleIndexedTimeline(command, now)) return;
+  // A legacy upload cannot interleave with a verified indexed transaction.
+  if (sIndexedTimeline.active && (command.startsWith("SHOW:TL:") ||
+      command.startsWith("SHOW:LOAD:") || command.startsWith("SHOW:RUN:"))) {
+    sendCommandReply("REJECTED:SHOW:TIMELINE_BUSY"); return;
+  }
+  if (command == "SHOW:TL:BEGIN" || command.startsWith("SHOW:LOAD:") || command.startsWith("SHOW:RUN:"))
+    sIndexedTimeline.committed = false;
 
   if (command == "SHOW:STATE?") {
     if (sCmdSource == CommandSource::Comms) {
@@ -839,17 +1022,6 @@ void handleShowCommand(const String &command) {
        !gRuntime.canStartScene(point,&gEngine,fingerprint,revision)) {
       sendCommandReply("REJECTED:SHOW:SCENE_NOT_READY");return;
     }
-    // Clear present outputs; never execute old timeline cues to reconstruct a scene.
-    stageAudioStopShow();stageAmbienceStop();showPixelsBlackout();
-    mosfetNodeLinkAllOff("SCENE_RESTART");showduinoIOAllOff("SCENE_RESTART");
-    dispatchCommand("AUDIO:NODE:STOP");dispatchCommand("AUDIO:NODE:PIXEL:BLACKOUT");
-    dispatchCommand("LAMP:NODE:EXTINGUISH");
-    for(uint8_t i=0;i<SHOWDUINO_PIXEL_NODE_MAX_NODES;++i){
-      const PixelNodeStatus *node=pixelNodeLinkSlot(i);
-      if(node && node->used && node->online){
-        char off[64];snprintf(off,sizeof(off),"PIXEL:NODE:%s:BLACKOUT",node->id);dispatchCommand(String(off));
-      }
-    }
     gRuntime.handleStartScene(point,now,&gEngine,fingerprint,revision);return;
   }
 
@@ -859,7 +1031,6 @@ void handleShowCommand(const String &command) {
     name.trim();
     if (!gRuntime.handleLoadName(name.c_str(), now, &gEngine)) return;
     gProductionStore.unload();
-    showPixelsBlackout();
     /* Show selection accepted; the timeline itself has not finished loading yet. */
     stageAudioPlay(SystemSound::Accepted);
     return;
@@ -890,14 +1061,8 @@ void handleShowCommand(const String &command) {
   }
 
   if (command == "SHOW:STOP" || command == "STOP:ALL") {
+    if (sIndexedTimeline.active) cancelIndexedTimeline();
     bool stopped = gRuntime.handleStop(now, &gEngine);
-    if (!emergencyLocked) {
-      stageAudioStopShow();
-      stageAmbienceStop(); // Normal show stop also ends background ambience.
-      showPixelsBlackout();
-      mosfetNodeLinkAllOff("SHOW_STOP");
-      showduinoIOAllOff("SHOW_STOP");
-    }
     if (stopped) {
       SD_LOGI("P4", "Show STOP");
       sendCommandReply("SHOW:STOP:OK");
@@ -910,7 +1075,7 @@ void handleShowCommand(const String &command) {
       sendCommandReply("REJECTED:SHOW:EMERGENCY_ACTIVE");
       return;
     }
-    gRuntime.handleTlBegin();
+    if (!gRuntime.handleTlBegin()) sendCommandReply("REJECTED:SHOW:TIMELINE_BUSY");
     return;
   }
 
@@ -1213,6 +1378,10 @@ static void dispatchCommand(const String &command) {
   }
 
   if (command.startsWith("PRODUCTION:")) {
+    if (command.startsWith("PRODUCTION:LOAD:") || command == "PRODUCTION:UNLOAD") {
+      if (sIndexedTimeline.active) { sendCommandReply("REJECTED:SHOW:TIMELINE_BUSY"); return; }
+      sIndexedTimeline.committed = false;
+    }
     handleProductionCommand(command);
     return;
   }
@@ -1533,6 +1702,20 @@ static void timelineDispatchCommand(const char *command) {
     }
     return;
   }
+  char reason[48] = "NODE_NOT_READY";
+  if (!showCueNodeReady(command, reason, sizeof(reason))) {
+    gRuntime.failActiveShow(reason, millis(), &gEngine);
+    return;
+  }
+  if (!strncmp(command, "AUDIO:NODE:", 11)) {
+    char reply[96] = {};
+    if (!audioNodeLinkHandleCommand(command, reply, sizeof(reply)) ||
+        !strncmp(reply, "REJECTED:", 9) || !strncmp(reply, "ERR:", 4)) {
+      if (reply[0]) sendCommandReply(reply);
+      gRuntime.failActiveShow("AUDIO_CUE_REJECTED", millis(), &gEngine);
+    }
+    return;
+  }
   handleCommand(String(command));
 }
 
@@ -1723,6 +1906,7 @@ void setup() {
   showPixelsApplyPersisted();
 
   gRuntime.begin(sendToDirectorC);
+  gRuntime.setOutputHooks(showCueNodeReady, showResetOutputs);
   gRuntime.setDispatch(timelineDispatchCommand);
 
   stageAudioBegin();
@@ -1790,12 +1974,21 @@ void loop() {
   stageAudioLoop();
   stageAmbienceLoop();
   audioNodeLinkLoop();
+  const uint32_t audioFailures = audioNodeLinkStatus().executionReceiptFailures;
+  if (audioFailures != sAudioReceiptFailureSeen) {
+    sAudioReceiptFailureSeen = audioFailures;
+    // No replay of a possibly executed cue. Abort instead of silently running
+    // out of sync. The physical emergency latch still has priority.
+    gRuntime.failActiveShow("AUDIO_EXECUTION_UNVERIFIED", millis(), &gEngine);
+  }
   lampNodeLinkLoop();
   pixelNodeLinkLoop();
   emergencyNodeLinkLoop();
   mosfetNodeLinkLoop();
   stageTimeLoop(millis(), sendToDirectorC);
   showNetworkLoop();
+  if (sIndexedTimeline.expired(millis()) || (sIndexedTimeline.active && (emergencyLocked || gMaintenanceMode)))
+    cancelIndexedTimeline();
   gRuntime.service(millis(), &gEngine);
   showPixelsService();
 

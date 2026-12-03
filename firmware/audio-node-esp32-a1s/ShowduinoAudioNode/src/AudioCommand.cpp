@@ -437,7 +437,9 @@ void audioCommandApply(const char *command, uint32_t sequence, bool fromShow) {
                     fromShow ? SHOWDUINO_CMD_ORIGIN_SHOW : SHOWDUINO_CMD_ORIGIN_LOCAL);
 }
 
-void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigin origin) {
+void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigin origin,
+                       bool *assetStarted) {
+  if (assetStarted) *assetStarted = false;
   if (!command || !command[0]) return;
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW) audioNodeStateNoteComms();
   if (handleSoundCommand(command, sequence, origin)) return;
@@ -649,12 +651,12 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
     report(meta, sequence);
     return;
   }
-  if (cmd == SHOWDUINO_AUDIO_CMD_PLAY || cmd == SHOWDUINO_AUDIO_CMD_LOOP ||
-      cmd == SHOWDUINO_AUDIO_CMD_TEST) {
+  if (showduino_audio_cmd_starts_asset(cmd)) {
     const char *rel = arg[0] ? arg : SHOWDUINO_AUDIO_TEST_FILE;
-    startAsset(rel,
-               cmd == SHOWDUINO_AUDIO_CMD_LOOP ? AudioPlayMode::Loop : AudioPlayMode::Once,
-               sequence, origin == SHOWDUINO_CMD_ORIGIN_SHOW, fadeMs, pri);
+    const bool started = startAsset(rel,
+        cmd == SHOWDUINO_AUDIO_CMD_LOOP ? AudioPlayMode::Loop : AudioPlayMode::Once,
+        sequence, origin == SHOWDUINO_CMD_ORIGIN_SHOW, fadeMs, pri);
+    if (assetStarted) *assetStarted = started;
   }
 }
 

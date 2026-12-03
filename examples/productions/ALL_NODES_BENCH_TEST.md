@@ -27,11 +27,13 @@ Use `all-nodes-bench-test.shdo` as the fixed non-DMX acceptance production.
 | 10.0 s | Audio Node plays `system-test.wav` at volume 50 |
 | 14.0 s | Audio Node STOP |
 | 15.0 s | Lamp Jewel IGNITE |
-| 16.0 s | Lamp Jewel UNSTABLE |
-| 17.0 s | Lamp Jewel FLARE |
-| 18.0 s | Lamp Jewel EXTINGUISH |
-| 19.0 s | MOSFET-01 OUT1 pulse at 25% for 500 ms then OFF |
+| 17.2 s | Lamp Jewel UNSTABLE |
+| 18.3 s | Lamp Jewel FLARE |
+| 19.3 s | Lamp Jewel EXTINGUISH |
+| 20.0 s | MOSFET-01 OUT1 pulse at 25% for 500 ms then OFF |
 | 22.0 s | COMPLETE log cue |
+
+Lamp transitions include settling time after the cold-start ignition sequence. These timings are compiled expectations, not hardware measurements. Use the persisted `.shdo` path; RAM deploy currently accepts only Pixel and Audio Node commands. The Director must report a verified load and the P4 must authorize playback. Manual node-local playback does not prove cue delivery.
 
 ## Director ambience check
 

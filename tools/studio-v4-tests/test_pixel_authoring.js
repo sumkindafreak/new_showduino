@@ -6,8 +6,7 @@ const authoring = require(path.join(
   __dirname,
   '..',
   '..',
-  'web',
-  'studio-v4-overlay',
+  '_studio-canonical',
   'js',
   'showduino-pixel-authoring.js'
 ));

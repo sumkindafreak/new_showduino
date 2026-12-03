@@ -178,8 +178,9 @@ bool ProductionStore::readText(const char *path, size_t maxBytes, char **out,
 ProductionStoreResult ProductionStore::readManifest(const char *folder,
                                                      ProductionManifest *out) {
   if (!fs_ || !folder || !out) return ProductionStoreResult::StorageUnavailable;
-  char path[160];
-  snprintf(path, sizeof(path), "%s/%s/manifest.json", SHOWDUINO_PRODUCTIONS_ROOT, folder);
+  char generation[176], path[200];
+  runtimeFolder(folder, generation, sizeof(generation));
+  snprintf(path, sizeof(path), "%s/manifest.json", generation);
   if (!fs_->exists(path)) return ProductionStoreResult::MissingManifest;
   File sizeProbe = fs_->open(path, FILE_READ);
   if (!sizeProbe) {
@@ -247,9 +248,9 @@ ProductionStoreResult ProductionStore::load(const char *productionId,
   Serial.println("[PRODUCTION] Manifest valid");
   Serial.printf("[PRODUCTION] Timeline: %s\n", out->manifest.timeline);
 
-  char timelinePath[192];
-  snprintf(timelinePath, sizeof(timelinePath), "%s/%s/%s",
-           SHOWDUINO_PRODUCTIONS_ROOT, productionId, out->manifest.timeline);
+  char generation[176], timelinePath[272];
+  runtimeFolder(productionId, generation, sizeof(generation));
+  snprintf(timelinePath, sizeof(timelinePath), "%s/%s", generation, out->manifest.timeline);
   if (!fs_->exists(timelinePath)) {
     setError("MISSING_TIMELINE");
     return ProductionStoreResult::MissingTimeline;
@@ -319,8 +320,39 @@ bool ProductionStore::writeText(const char *path, const char *data, size_t len) 
     return false;
   }
   size_t written = file.write((const uint8_t *)data, len);
+  file.flush();
   file.close();
   return written == len;
+}
+
+// A committed pair lives in one directory. Never read from staging.
+// If power fails between the two directory renames, the previous complete
+// generation remains selectable. Legacy root-level packages remain readable.
+void ProductionStore::runtimeFolder(const char *id, char *out, size_t cap) const {
+  snprintf(out, cap, "%s/%s/.runtime", SHOWDUINO_PRODUCTIONS_ROOT, id);
+  if (fs_->exists(out)) return;
+  snprintf(out, cap, "%s/%s/.previous", SHOWDUINO_PRODUCTIONS_ROOT, id);
+  if (fs_->exists(out)) return;
+  snprintf(out, cap, "%s/%s", SHOWDUINO_PRODUCTIONS_ROOT, id);
+}
+
+bool ProductionStore::removeGeneration(const char *folder) {
+  if (!fs_->exists(folder)) return true;
+  char file[200];
+  snprintf(file, sizeof(file), "%s/manifest.json", folder);
+  if (fs_->exists(file) && !fs_->remove(file)) return false;
+  snprintf(file, sizeof(file), "%s/timeline.json", folder);
+  if (fs_->exists(file) && !fs_->remove(file)) return false;
+  return fs_->rmdir(folder);
+}
+
+bool ProductionStore::verifyText(const char *path, const char *expected, size_t length) {
+  char *actual = nullptr;
+  size_t actualLength = 0;
+  if (!readText(path, length, &actual, &actualLength)) return false;
+  bool ok = actualLength == length && memcmp(actual, expected, length) == 0;
+  heap_caps_free(actual);
+  return ok;
 }
 
 ProductionStoreResult ProductionStore::persistRuntimeFiles(const char *productionId,
@@ -350,35 +382,47 @@ ProductionStoreResult ProductionStore::persistRuntimeFiles(const char *productio
     return ProductionStoreResult::IoError;
   }
 
-  char folder[160];
-  char staging[176];
-  char liveMan[192];
-  char liveTl[192];
-  char stageMan[200];
-  char stageTl[200];
+  ProductionManifest candidate{};
+  ProductionParseResult parsed{};
+  if (!productionParseManifest(manifestJson, manifestLen, &candidate, &parsed) ||
+      strcmp(candidate.productionId, productionId) || strcmp(candidate.timeline, "timeline.json")) {
+    setError("invalid generated manifest");
+    return ProductionStoreResult::InvalidManifest;
+  }
+  char folder[160], staging[176], live[176], previous[176];
+  char stageMan[200], stageTl[200];
   snprintf(folder, sizeof(folder), "%s/%s", SHOWDUINO_PRODUCTIONS_ROOT, productionId);
   snprintf(staging, sizeof(staging), "%s/.staging", folder);
-  snprintf(liveMan, sizeof(liveMan), "%s/manifest.json", folder);
-  snprintf(liveTl, sizeof(liveTl), "%s/timeline.json", folder);
+  snprintf(live, sizeof(live), "%s/.runtime", folder);
+  snprintf(previous, sizeof(previous), "%s/.previous", folder);
   snprintf(stageMan, sizeof(stageMan), "%s/manifest.json", staging);
   snprintf(stageTl, sizeof(stageTl), "%s/timeline.json", staging);
 
-  if (!ensureDir(folder) || !ensureDir(staging)) {
-    setError("production folder create failed");
+  if (!ensureDir(folder) || !removeGeneration(staging) || !ensureDir(staging)) {
+    setError("production staging create failed");
     return ProductionStoreResult::IoError;
   }
   if (!writeText(stageMan, manifestJson, manifestLen) ||
-      !writeText(stageTl, timelineJson, timelineLen)) {
-    setError("staging write failed");
+      !writeText(stageTl, timelineJson, timelineLen) ||
+      !verifyText(stageMan, manifestJson, manifestLen) ||
+      !verifyText(stageTl, timelineJson, timelineLen)) {
+    setError("staging write/readback failed");
     return ProductionStoreResult::IoError;
   }
-  if (!writeText(liveMan, manifestJson, manifestLen) ||
-      !writeText(liveTl, timelineJson, timelineLen)) {
-    setError("commit write failed");
+  // Keep the old committed generation until the replacement is durable enough
+  // to read back. Do not destroy a recovery generation when live is absent.
+  if (fs_->exists(live)) {
+    if (!removeGeneration(previous) || !fs_->rename(live, previous)) {
+      setError("backup generation failed");
+      return ProductionStoreResult::IoError;
+    }
+  }
+  if (!fs_->rename(staging, live)) {
+    // A failed rollback is still readable via .previous on the next load.
+    if (!fs_->exists(live) && fs_->exists(previous)) fs_->rename(previous, live);
+    setError("commit generation rename failed");
     return ProductionStoreResult::IoError;
   }
-  fs_->remove(stageMan);
-  fs_->remove(stageTl);
   Serial.printf("[PRODUCTION] Persisted %s (not loaded)\n", productionId);
   if (!scan()) {
     setError("scan after persist failed");

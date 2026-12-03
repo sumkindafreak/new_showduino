@@ -20,6 +20,8 @@ static uint8_t *sDoc = nullptr;
 static size_t sExpected = 0;
 static size_t sUsed = 0;
 static uint32_t sCrc = 0;
+static uint32_t sUploadId = 0;
+static uint32_t sCommittedUploadId = 0, sCommittedCrc = 0;
 static uint32_t sStartMs = 0;
 static char sLastId[SHOWDUINO_SHDO_ID_MAX] = "";
 static char sLastError[96] = "idle";
@@ -33,6 +35,7 @@ static void freeDoc() {
   sExpected = 0;
   sUsed = 0;
   sCrc = 0;
+  sUploadId = 0;
   sSession = DeploySession::Idle;
 }
 
@@ -79,6 +82,8 @@ static String statusJson(bool ok, const char *state) {
   json += quoted(state);
   json += ",\n  \"productVersion\": \"" SHOWDUINO_PLATFORM_VERSION "\"";
   json += ",\n  \"autoStart\": false,\n  \"autoLoad\": false";
+  json += ",\n  \"uploadId\": ";
+  json += String((unsigned long)(sUploadId ? sUploadId : sCommittedUploadId));
   json += ",\n  \"bytes\": ";
   json += String((unsigned long)sUsed);
   json += ",\n  \"expected\": ";
@@ -117,7 +122,26 @@ static bool handleBegin(const char *body, int *statusOut, String *jsonOut) {
     (void)stageAudioPlay(SystemSound::Error);
     return true;
   }
+  uint32_t uploadId = 0;
+  showduino_json_u32_field(body, "uploadId", &uploadId);
+  if (timedOut()) freeDoc();
+  if ((uploadId || sUploadId) && sSession == DeploySession::Open) {
+    if (sUploadId == uploadId && sExpected == bytes && sCrc == crc) {
+      sStartMs = millis();
+      reply(statusOut, jsonOut, 200, statusJson(true, "open"));
+    } else {
+      setErr("another_upload_active");
+      reply(statusOut, jsonOut, 409, statusJson(false, "error"));
+    }
+    return true;
+  }
+  if (uploadId && uploadId == sCommittedUploadId && crc == sCommittedCrc) {
+    reply(statusOut, jsonOut, 200, statusJson(true, "committed"));
+    return true;
+  }
   freeDoc();
+  sCommittedUploadId = sCommittedCrc = 0;
+  sUploadId = uploadId;
   sDoc = (uint8_t *)heap_caps_malloc(bytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!sDoc) sDoc = (uint8_t *)malloc(bytes + 1);
   if (!sDoc) {
@@ -152,6 +176,19 @@ static bool handleChunk(const char *body, int *statusOut, String *jsonOut) {
     reply(statusOut, jsonOut, 409, statusJson(false, "error"));
     return true;
   }
+  if (emergencyLocked) {
+    freeDoc();
+    setErr("emergency_active");
+    reply(statusOut, jsonOut, 409, statusJson(false, "aborted"));
+    return true;
+  }
+  uint32_t uploadId = 0, offset = (uint32_t)sUsed;
+  if (sUploadId && (!showduino_json_u32_field(body, "uploadId", &uploadId) ||
+      uploadId != sUploadId || !showduino_json_u32_field(body, "offset", &offset))) {
+    setErr("wrong_upload_or_offset");
+    reply(statusOut, jsonOut, 409, statusJson(false, "error"));
+    return true;
+  }
   char hex[1600];
   if (!body || !showduino_json_string_field(body, "hex", hex, sizeof(hex))) {
     setErr("invalid_chunk");
@@ -165,14 +202,12 @@ static bool handleChunk(const char *body, int *statusOut, String *jsonOut) {
     reply(statusOut, jsonOut, 400, statusJson(false, "error"));
     return true;
   }
-  if (sUsed + n > sExpected) {
-    freeDoc();
-    setErr("overflow");
-    reply(statusOut, jsonOut, 413, statusJson(false, "error"));
+  const auto appended = showduino_deploy_append(sDoc, sExpected, &sUsed, offset, decoded, n);
+  if (appended == SHOWDUINO_DEPLOY_BAD_OFFSET) {
+    setErr("invalid_chunk_offset");
+    reply(statusOut, jsonOut, 409, statusJson(false, "error"));
     return true;
   }
-  memcpy(sDoc + sUsed, decoded, n);
-  sUsed += n;
   sStartMs = millis();
   setErr("OK");
   reply(statusOut, jsonOut, 200, statusJson(true, "open"));
@@ -193,6 +228,20 @@ static bool handleCommit(const char *body, int *statusOut, String *jsonOut) {
     (void)stageAudioPlay(SystemSound::Error);
     return true;
   }
+  uint32_t uploadId = 0, requestedCrc = 0;
+  showduino_json_u32_field(body, "uploadId", &uploadId);
+  showduino_json_u32_field(body, "crc32", &requestedCrc);
+  if (uploadId && sSession == DeploySession::Idle && uploadId == sCommittedUploadId &&
+      requestedCrc == sCommittedCrc) {
+    setErr("OK");
+    reply(statusOut, jsonOut, 200, statusJson(true, "committed"));
+    return true;
+  }
+  if (sUploadId && uploadId != sUploadId) {
+    setErr("wrong_upload");
+    reply(statusOut, jsonOut, 409, statusJson(false, "error"));
+    return true;
+  }
   if (sSession != DeploySession::Open || !sDoc) {
     setErr("no_session");
     reply(statusOut, jsonOut, 409, statusJson(false, "error"));
@@ -209,7 +258,7 @@ static bool handleCommit(const char *body, int *statusOut, String *jsonOut) {
   }
   sDoc[sUsed] = 0;
   const uint32_t got = showduino_crc32_ieee(sDoc, sUsed);
-  if (got != crc) {
+  if (got != crc || got != sCrc) {
     setErr("crc_mismatch");
     reply(statusOut, jsonOut, 400, statusJson(false, "error"));
     (void)stageAudioPlay(SystemSound::Error);
@@ -296,6 +345,7 @@ static bool handleCommit(const char *body, int *statusOut, String *jsonOut) {
   heap_caps_free(timelineJson);
   strncpy(sLastId, manifest.productionId, sizeof(sLastId) - 1);
   sLastCues = cueCount;
+  const uint32_t committedId = sUploadId, committedCrc = sCrc;
   freeDoc();
   if (stored != ProductionStoreResult::Ok) {
     setErr(gProductionStore.lastError());
@@ -303,6 +353,8 @@ static bool handleCommit(const char *body, int *statusOut, String *jsonOut) {
     (void)stageAudioPlay(SystemSound::Error);
     return true;
   }
+  sCommittedUploadId = committedId;
+  sCommittedCrc = committedCrc;
   setErr("OK");
   Serial.printf("[DEPLOY] persisted %s cues=%u (not loaded)\n",
                 sLastId, (unsigned)sLastCues);
@@ -312,7 +364,14 @@ static bool handleCommit(const char *body, int *statusOut, String *jsonOut) {
   return true;
 }
 
-static bool handleAbort(int *statusOut, String *jsonOut) {
+static bool handleAbort(const char *body, int *statusOut, String *jsonOut) {
+  uint32_t uploadId = 0;
+  showduino_json_u32_field(body, "uploadId", &uploadId);
+  if (sUploadId && uploadId != sUploadId) {
+    setErr("wrong_upload");
+    reply(statusOut, jsonOut, 409, statusJson(false, "error"));
+    return true;
+  }
   freeDoc();
   setErr("aborted");
   reply(statusOut, jsonOut, 200, statusJson(true, "idle"));
@@ -346,7 +405,7 @@ bool productionDeployTry(const char *method, const char *path,
     return handleCommit(body, statusOut, jsonOut);
   }
   if (strcmp(path, SHOWDUINO_DEPLOY_ABORT_PATH) == 0) {
-    return handleAbort(statusOut, jsonOut);
+    return handleAbort(body, statusOut, jsonOut);
   }
   return false;
 }

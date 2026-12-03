@@ -11,8 +11,8 @@
     "name": "All Nodes Bench Test",
     "description": "Non-DMX bench: P4, Pixel and Audio lines use 10 pixels; Lamp uses 7. Emergency tested by global assertion.",
     "author": "Toby",
-    "version": "1.0.2",
-    "revision": 3,
+    "version": "1.0.3",
+    "revision": 4,
     "duration": 22000
   },
   "architecture": {
@@ -202,6 +202,24 @@
         "randomness": 0,
         "reverse": false,
         "blackoutAtEnd": true
+      },
+      "action": {
+        "type": "pixel",
+        "targetDeviceId": "p4-show-pixels",
+        "params": {
+          "effect": "BREATHE",
+          "startPixel": 0,
+          "count": 10,
+          "r": 0,
+          "g": 80,
+          "b": 255,
+          "brightness": 160,
+          "speed": 45,
+          "intensity": 100,
+          "randomness": 0,
+          "reverse": false,
+          "blackoutAtEnd": true
+        }
       }
     },
     {
@@ -228,6 +246,24 @@
         "randomness": 45,
         "reverse": false,
         "blackoutAtEnd": true
+      },
+      "action": {
+        "type": "pixel",
+        "targetDeviceId": "pixel-node-1",
+        "params": {
+          "effect": "FLICKER",
+          "startPixel": 0,
+          "count": 10,
+          "r": 255,
+          "g": 0,
+          "b": 0,
+          "brightness": 160,
+          "speed": 55,
+          "intensity": 100,
+          "randomness": 45,
+          "reverse": false,
+          "blackoutAtEnd": true
+        }
       }
     },
     {
@@ -254,6 +290,24 @@
         "randomness": 25,
         "reverse": false,
         "blackoutAtEnd": true
+      },
+      "action": {
+        "type": "pixel",
+        "targetDeviceId": "audio-node-pixels",
+        "params": {
+          "effect": "FIRE",
+          "startPixel": 0,
+          "count": 10,
+          "r": 255,
+          "g": 65,
+          "b": 0,
+          "brightness": 180,
+          "speed": 55,
+          "intensity": 100,
+          "randomness": 25,
+          "reverse": false,
+          "blackoutAtEnd": true
+        }
       }
     },
     {
@@ -271,6 +325,15 @@
         "file": "system-test.wav",
         "volume": 50,
         "loop": false
+      },
+      "action": {
+        "type": "audio",
+        "targetDeviceId": "audio-node",
+        "params": {
+          "file": "system-test.wav",
+          "volume": 50,
+          "loop": false
+        }
       }
     },
     {
@@ -286,6 +349,13 @@
       "enabled": true,
       "params": {
         "effect": "IGNITE"
+      },
+      "action": {
+        "type": "lamp",
+        "targetDeviceId": "lamp-node",
+        "params": {
+          "effect": "IGNITE"
+        }
       }
     },
     {
@@ -296,12 +366,20 @@
       "name": "Lamp Jewel unstable flame",
       "type": "lamp",
       "targetDeviceId": "lamp-node",
-      "startMs": 16000,
+      "startMs": 17200,
       "durationMs": 0,
       "enabled": true,
       "params": {
         "effect": "UNSTABLE",
         "brightness": 80
+      },
+      "action": {
+        "type": "lamp",
+        "targetDeviceId": "lamp-node",
+        "params": {
+          "effect": "UNSTABLE",
+          "brightness": 80
+        }
       }
     },
     {
@@ -312,12 +390,20 @@
       "name": "Lamp Jewel flare",
       "type": "lamp",
       "targetDeviceId": "lamp-node",
-      "startMs": 17000,
+      "startMs": 18300,
       "durationMs": 0,
       "enabled": true,
       "params": {
         "effect": "FLARE",
         "brightness": 100
+      },
+      "action": {
+        "type": "lamp",
+        "targetDeviceId": "lamp-node",
+        "params": {
+          "effect": "FLARE",
+          "brightness": 100
+        }
       }
     },
     {
@@ -328,11 +414,18 @@
       "name": "Lamp Jewel extinguish",
       "type": "lamp",
       "targetDeviceId": "lamp-node",
-      "startMs": 18000,
+      "startMs": 19300,
       "durationMs": 0,
       "enabled": true,
       "params": {
         "effect": "EXTINGUISH"
+      },
+      "action": {
+        "type": "lamp",
+        "targetDeviceId": "lamp-node",
+        "params": {
+          "effect": "EXTINGUISH"
+        }
       }
     },
     {
@@ -343,7 +436,7 @@
       "name": "MOSFET OUT1 safe pulse",
       "type": "mosfet",
       "targetDeviceId": "mosfet-node",
-      "startMs": 19000,
+      "startMs": 20000,
       "durationMs": 500,
       "enabled": true,
       "params": {
@@ -352,6 +445,17 @@
         "duty": 25,
         "pulseMs": 500,
         "safeOff": true
+      },
+      "action": {
+        "type": "mosfet",
+        "targetDeviceId": "mosfet-node",
+        "params": {
+          "out": "out1",
+          "mode": "pulse",
+          "duty": 25,
+          "pulseMs": 500,
+          "safeOff": true
+        }
       }
     },
     {

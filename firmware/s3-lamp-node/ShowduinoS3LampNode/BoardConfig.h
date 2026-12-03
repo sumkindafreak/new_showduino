@@ -59,7 +59,7 @@
 #error "Do not enable confirmed pins and development placeholders together"
 #endif
 
-#define SHOWDUINO_ESPNOW_CHANNEL           1
+#include "../../../protocol/showduino_radio.h"
 #define SHOWDUINO_LAMP_ANNOUNCE_MS         2000UL
 #define SHOWDUINO_LAMP_ANNOUNCE_SEARCH_MS  1500UL
 #define SHOWDUINO_LAMP_KEY_LONG_MS         650UL

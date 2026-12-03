@@ -35,6 +35,7 @@
 #include <lvgl.h>
 #include <TAMC_GT911.h>
 #include <esp_heap_caps.h>
+#include <esp_random.h>
 
 #include "BoardConfig.h"
 #include "lvgl_port.h"
@@ -58,6 +59,7 @@ static DirectorEmergencyClearFlow emergencyClearFlow;
 #include "src/StorageAPI.h"
 #include "src/TimelineEngine.h"
 #include "../../../protocol/showduino_scene_recovery.h"
+#include "../../../protocol/showduino_timeline_transfer.h"
 #include "../../../protocol/showduino_state_wire.h"
 #include "../../../protocol/showduino_legacy_strings.h"
 #include "../../../protocol/showduino_log.h"
@@ -105,12 +107,15 @@ bool emergencyLocked = false;
 bool espNowReady = false;
 bool linkLostLogged = false;
 bool syncRequested = false;
+uint32_t lastStateSyncRequestMs = 0;
+constexpr uint32_t STATE_SYNC_RETRY_MS = 5000;
 bool runtimeQuerySent = false;
 uint32_t txCount = 0;
 uint32_t rxCount = 0;
 uint8_t gNodesOnline = 0;
-bool tlEndAckSeen = false;
-int tlEndAckCount = -1;
+static char expectedTimelineAck[64] = {};
+static bool timelineAckSeen = false;
+static bool sendIndexedTimelineFrame(const char *frame, const char *expected);
 static char verifiedTimelineId[64] = {};
 static char verifiedTimelineName[64] = {};
 static void cueLibraryState(DirectorCueLibraryState *out) {
@@ -330,7 +335,7 @@ void applyLinkState(uint8_t state) {
     ui.markRelayStaleUnknown();
     syncRequested = false;
     runtimeQuerySent = false;
-    ui.setSynchronising(false);
+    ui.endSnapshot();
     gShowMirror.stageConnected = 0;
   } else if (state == LINK_READY && prev != LINK_READY) {
     SD_LOGI("DIRECTOR", "Comms online");
@@ -357,6 +362,7 @@ void onStorageStatus(const StorageStatus &st) {
 // Backup route: direct UART for bench/service testing.
 // =========================================================
 bool isQuietLinkTraffic(const String &msg) {
+  if (msg.startsWith("SHOW:TL:I:") || msg.startsWith("ACK:SHOW:TL:I:")) return true;
   return msg == SHOWDUINO_LEGACY_HEARTBEAT ||
          msg == SHOWDUINO_LEGACY_ACK_HEARTBEAT ||
          msg == "OK:HEARTBEAT" ||
@@ -424,6 +430,9 @@ void handleStageLine(String line) {
   }
 
   if (line == SHOWDUINO_WIRE_SNAPSHOT_BEGIN) {
+    // Recover unsolicited snapshots too if their closing packet is lost.
+    if (!syncRequested) lastStateSyncRequestMs = millis();
+    syncRequested = true;
     ui.beginSnapshot();
     return;
   }
@@ -731,9 +740,9 @@ void handleStageLine(String line) {
     return;
   }
 
-  if (line.startsWith("ACK:SHOW:TL:END:")) {
-    tlEndAckSeen = true;
-    tlEndAckCount = line.substring(strlen("ACK:SHOW:TL:END:")).toInt();
+  if (line.startsWith("ACK:SHOW:TL:") && expectedTimelineAck[0] && line == expectedTimelineAck) {
+    timelineAckSeen = true;
+    return;
   }
 
   int relayCh = 0;
@@ -854,7 +863,12 @@ bool sendToStage(const String &command) {
 }
 
 void requestStateSync() {
-  if (syncRequested) return;
+  if (linkState != LINK_READY) return;
+  const uint32_t now = millis();
+  if (syncRequested && uint32_t(now - lastStateSyncRequestMs) < STATE_SYNC_RETRY_MS) return;
+  // Set the deadline before sending: sendToStage can drain snapshot replies.
+  lastStateSyncRequestMs = now;
+  if (syncRequested) ui.appendLog("Sync retry - awaiting complete Stage snapshot");
   syncRequested = true;
   ui.setSynchronising(true);
   ui.appendLog("Sync: STATUS:REQUEST + SHOW:STATE? + TIME:REQUEST");
@@ -916,6 +930,29 @@ void serviceTimeline() {
   /* Stage owns playback - Director only mirrors SHOW:RUNTIME. */
 }
 
+// Bounded stop-and-wait. Only an exact P4 application ACK counts as delivery.
+// Retries are safe here because the receiver deduplicates staged cues.
+static bool sendIndexedTimelineFrame(const char *frame, const char *expected) {
+  snprintf(expectedTimelineAck, sizeof(expectedTimelineAck), "%s", expected);
+  timelineAckSeen = false;
+  for (unsigned attempt = 0; attempt < 3 && !emergencyLocked && linkState == LINK_READY; ++attempt) {
+    sendToStage(frame);
+    const uint32_t started = millis();
+    while (!timelineAckSeen && !emergencyLocked && linkState == LINK_READY &&
+           millis() - started < 1000UL) {
+      readEspNowReplies();
+      readStageSerial();
+      delay(2);
+    }
+    if (timelineAckSeen && !emergencyLocked && linkState == LINK_READY) {
+      expectedTimelineAck[0] = '\0';
+      return true;
+    }
+  }
+  expectedTimelineAck[0] = '\0';
+  return false;
+}
+
 bool uploadShowTimelineToStage(const char *idOrName) {
   verifiedTimelineId[0] = '\0';
   if (emergencyLocked) return false;
@@ -959,67 +996,45 @@ bool uploadShowTimelineToStage(const char *idOrName) {
   timeline.setShowName(showName);
   timeline.Stop();
 
-  char loadCmd[96];
-  snprintf(loadCmd, sizeof(loadCmd), "SHOW:LOAD:%s", showId);
-  if (strlen(loadCmd) >= SHOWDUINO_DESK_COMMAND_MAX) {
-    snprintf(loadCmd, sizeof(loadCmd), "SHOW:LOAD:%s", showName);
-  }
-  if (!sendToStage(loadCmd) || !sendToStage("SHOW:TL:BEGIN")) {
-    ui.appendLog("LOAD failed - timeline transfer could not start");
+  using namespace ShowduinoTimelineTransfer;
+  const uint16_t total = timeline.cueTotal();
+  if (!total || total > MaxCues) {
+    ui.appendLog("LOAD failed - invalid cue count");
     return false;
   }
-
-  uint16_t sent = 0;
-  uint16_t skipped = 0;
-  for (uint16_t i = 0; i < timeline.cueTotal(); i++) {
-    const TimelineCue *c = timeline.cueAt(i);
-    if (!c || !c->command[0]) { skipped++; continue; }
-    char cueLine[SHOWDUINO_DESK_COMMAND_MAX];
-    int n = snprintf(cueLine, sizeof(cueLine), "SHOW:TL:C:%lu:%s",
-                     (unsigned long)c->timeMs, c->command);
-    if (n <= 0 || n >= (int)sizeof(cueLine)) {
-      skipped++;
-      continue;
-    }
-    if (!sendToStage(cueLine) || emergencyLocked) {
-      ui.appendLog("LOAD failed - timeline cue delivery interrupted");
+  // Validate every frame before opening a transaction on the Stage.
+  uint32_t session = esp_random();
+  if (!session) session = 1;
+  char packet[SHOWDUINO_DESK_COMMAND_MAX], expected[64], line[140];
+  if (!frame(packet, sizeof(packet), 'B', session, total, 0, showName)) return false;
+  for (uint16_t i = 0; i < total; ++i) {
+    const TimelineCue *cue = timeline.cueAt(i);
+    if (!cue || !frame(packet, sizeof(packet), 'I', session, i, cue->timeMs, cue->command)) {
+      ui.appendLog("LOAD failed - invalid cue frame");
       return false;
     }
-    sent++;
-    if ((i & 7) == 0) {
-      readEspNowReplies();
-      yield();
-    }
   }
-
-  tlEndAckSeen = false;
-  tlEndAckCount = -1;
-  if (skipped || !sent || !sendToStage("SHOW:TL:END")) {
-    ui.appendLog("LOAD failed - timeline incomplete");
+  auto abort = [&]() {
+    if (frame(packet, sizeof(packet), 'A', session)) sendToStage(packet);
+    ui.appendLog("LOAD failed - indexed transfer not verified");
     return false;
+  };
+  uint32_t hash = seed(total, showName);
+  frame(packet, sizeof(packet), 'B', session, total, 0, showName);
+  ack(expected, sizeof(expected), 'B', session, 0, hash);
+  if (!sendIndexedTimelineFrame(packet, expected)) return abort();
+  for (uint16_t i = 0; i < total; ++i) {
+    const TimelineCue *cue = timeline.cueAt(i);
+    frame(packet, sizeof(packet), 'I', session, i, cue->timeMs, cue->command);
+    hash = append(hash, cue->timeMs, cue->command);
+    ack(expected, sizeof(expected), 'I', session, i + 1, hash);
+    if (!sendIndexedTimelineFrame(packet, expected)) return abort();
+    if ((i & 7) == 0) yield();
   }
-
-  const unsigned long TL_END_ACK_MS = 2000UL;
-  unsigned long t0 = millis();
-  while (!tlEndAckSeen && (millis() - t0) < TL_END_ACK_MS) {
-    readEspNowReplies();
-    readStageSerial();
-    delay(5);
-  }
-
-  char line[140];
-  if (emergencyLocked || linkState != LINK_READY) return false;
-  if (!tlEndAckSeen) {
-    ui.appendLog("Timeline upload UNVERIFIED - no Stage confirmation");
-    return false;
-  }
-  if (tlEndAckCount != (int)sent) {
-    snprintf(line, sizeof(line),
-             "Timeline upload FAILED - Director sent %u cues, Stage received %d",
-             (unsigned)sent, tlEndAckCount);
-    ui.appendLog(line);
-    return false;
-  }
+  frame(packet, sizeof(packet), 'E', session, hash);
+  ack(expected, sizeof(expected), 'E', session, total, hash);
+  if (!sendIndexedTimelineFrame(packet, expected)) return abort();
+  const uint16_t sent = total, skipped = 0;
 
   strncpy(verifiedTimelineId, showId, sizeof(verifiedTimelineId) - 1);
   snprintf(verifiedTimelineName,sizeof(verifiedTimelineName),"%s",showName);
@@ -1753,6 +1768,8 @@ void loop() {
   sendHeartbeatIfDue();
   sendHelloIfNeeded();
   ui.serviceNodeUpdates();
+  // Playback telemetry alone does not complete the full state snapshot.
+  if (syncRequested) requestStateSync();
   unsigned long now = millis();
   unsigned long elapsed = now - lastLvglTickMs;
   lastLvglTickMs = now;

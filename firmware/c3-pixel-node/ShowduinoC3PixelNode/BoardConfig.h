@@ -30,7 +30,7 @@
 #define SHOWDUINO_PIXEL_NODE_BOARD          "ESP32-C3 Super Mini OLED (HUNT)"
 #define SHOWDUINO_PIXEL_OLED_CONTROLLER     "SSD1306"
 
-#define SHOWDUINO_ESPNOW_CHANNEL            1
+#include "../../../protocol/showduino_radio.h"
 #define SHOWDUINO_PIXEL_ANNOUNCE_MS         2000UL
 #define SHOWDUINO_PIXEL_ANNOUNCE_SEARCH_MS  1500UL
 #define SHOWDUINO_PIXEL_OLED_REFRESH_MS     400UL

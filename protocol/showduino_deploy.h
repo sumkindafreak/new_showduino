@@ -51,6 +51,25 @@ static inline uint32_t showduino_crc32_ieee(const void *data, size_t len) {
   return crc ^ 0xFFFFFFFFu;
 }
 
+// An acknowledged offset makes retries idempotent. Reject gaps, overlaps,
+// changed bytes and overflow without changing the already staged document.
+typedef enum ShowduinoDeployAppend {
+  SHOWDUINO_DEPLOY_APPENDED, SHOWDUINO_DEPLOY_DUPLICATE, SHOWDUINO_DEPLOY_BAD_OFFSET
+} ShowduinoDeployAppend;
+static inline ShowduinoDeployAppend showduino_deploy_append(
+    uint8_t *buffer, size_t expected, size_t *used, size_t offset,
+    const uint8_t *data, size_t length) {
+  if (!buffer || !used || !data || !length || *used > expected ||
+      offset > *used || offset > expected || length > expected - offset)
+    return SHOWDUINO_DEPLOY_BAD_OFFSET;
+  if (offset < *used)
+    return length <= *used - offset && !memcmp(buffer + offset, data, length)
+      ? SHOWDUINO_DEPLOY_DUPLICATE : SHOWDUINO_DEPLOY_BAD_OFFSET;
+  memcpy(buffer + offset, data, length);
+  *used += length;
+  return SHOWDUINO_DEPLOY_APPENDED;
+}
+
 typedef struct ShowduinoWebBodyHeader {
   size_t length;
   char method[8];

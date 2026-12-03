@@ -53,3 +53,13 @@ g++ -std=c++17 -Wall -Wextra -I"$SRC_DIR" \
 g++ -std=c++17 -Wall -Wextra \
   -o "$HERE/pixel_segment_tests" "$HERE/test_pixel_segments.cpp"
 "$HERE/pixel_segment_tests" "$HERE/fixtures"
+
+# Indexed Director-to-P4 transfer: loss, retry, integrity and staging.
+g++ -std=c++17 -Wall -Wextra -I"$HERE/stubs" \
+  -I"$HERE/../../firmware/stage-engine-p4/ShowduinoStageEngineP4" \
+  -o "$HERE/timeline_transfer_tests" "$HERE/test_timeline_transfer.cpp"
+"$HERE/timeline_transfer_tests"
+
+# Audio execution token and monotonic sequence contract.
+g++ -std=c++17 -Wall -Wextra -o "$HERE/audio_execution_tests" "$HERE/test_audio_execution.cpp"
+"$HERE/audio_execution_tests"

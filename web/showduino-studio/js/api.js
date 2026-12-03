@@ -194,24 +194,49 @@ function toHex(bytes) {
 export async function persistShdo(text) {
   const bytes = new TextEncoder().encode(text);
   const crc32 = crc32Ieee(bytes);
-  const begin = await request('/api/productions/deploy/begin', {
-    method: 'POST',
-    body: JSON.stringify({ bytes: bytes.length, crc32 })
-  });
-  if (begin && begin.ok === false) return begin;
-  const chunk = 640;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    const slice = bytes.subarray(i, i + chunk);
-    const part = await request('/api/productions/deploy/chunk', {
-      method: 'POST',
-      body: JSON.stringify({ hex: toHex(slice) })
-    });
-    if (part && part.ok === false) return part;
+  const uploadId = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+  // Only retry identified, offset-aware operations. Do not blindly append the
+  // same bytes to an old firmware session after a lost reply.
+  async function post(path, body, timeout = 7000, attempts = 3) {
+    let last;
+    for (let attempt = 0; attempt < attempts; ++attempt) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeout);
+      try {
+        const data = await request('/api/productions/deploy/' + path, {
+          method: 'POST', body: JSON.stringify({ uploadId, ...body }), signal: controller.signal
+        });
+        if (!data || data.ok !== true || data.uploadId !== uploadId) {
+          throw new Error('Unverified upload response; update P4 firmware or check link.');
+        }
+        return data;
+      } catch (error) {
+        last = error;
+        if (/HTTP 4\d\d/.test(String(error.message)) || /Unverified upload response/.test(String(error.message))) break;
+      } finally { clearTimeout(timer); }
+    }
+    throw last;
   }
-  return request('/api/productions/deploy/commit', {
-    method: 'POST',
-    body: JSON.stringify({ crc32 })
-  });
+  try {
+    const begin = await post('begin', { bytes: bytes.length, crc32 });
+    if (begin.state === 'committed') return begin;
+    const chunk = 640;
+    let offset = Number(begin.bytes);
+    if (!Number.isInteger(offset) || offset < 0 || offset > bytes.length) throw new Error('Invalid upload offset');
+    for (; offset < bytes.length;) {
+      const slice = bytes.subarray(offset, offset + chunk);
+      const part = await post('chunk', { offset, hex: toHex(slice) });
+      if (part.bytes !== offset + slice.length) throw new Error('P4 acknowledged the wrong byte count.');
+      offset = part.bytes;
+    }
+    const commit = await post('commit', { crc32 }, 20000);
+    if (commit.state !== 'committed') throw new Error('P4 did not confirm commit.');
+    return commit;
+  } catch (error) {
+    // Abort only our own staging transaction, never another client's upload.
+    try { await post('abort', {}, 4000, 1); } catch (_) {}
+    throw error;
+  }
 }
 
 export function fetchDeployStatus() {

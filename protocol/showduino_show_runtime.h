@@ -106,7 +106,7 @@ static inline int showRuntimeCanTransition(ShowState from, ShowState to) {
   if (from == to) return 1;
   switch (from) {
     case SHOW_STATE_BOOTING:
-      return (to == SHOW_STATE_IDLE || to == SHOW_STATE_ERROR);
+      return (to == SHOW_STATE_IDLE || to == SHOW_STATE_ERROR || to == SHOW_STATE_EMERGENCY_STOP);
     case SHOW_STATE_IDLE:
       return (to == SHOW_STATE_SHOW_LOADED || to == SHOW_STATE_ERROR ||
               to == SHOW_STATE_EMERGENCY_STOP || to == SHOW_STATE_BOOTING);
@@ -129,9 +129,9 @@ static inline int showRuntimeCanTransition(ShowState from, ShowState to) {
               to == SHOW_STATE_ERROR);
     case SHOW_STATE_FINISHED:
       return (to == SHOW_STATE_IDLE || to == SHOW_STATE_SHOW_LOADED ||
-              to == SHOW_STATE_ERROR);
+              to == SHOW_STATE_ERROR || to == SHOW_STATE_EMERGENCY_STOP);
     case SHOW_STATE_ERROR:
-      return (to == SHOW_STATE_IDLE || to == SHOW_STATE_BOOTING);
+      return (to == SHOW_STATE_IDLE || to == SHOW_STATE_BOOTING || to == SHOW_STATE_EMERGENCY_STOP);
     default:
       return 0;
   }
