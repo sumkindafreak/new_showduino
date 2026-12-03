@@ -148,6 +148,9 @@ public:
       if (dispatchFn && cmd[0]) {
         dispatchFn(cmd);
       }
+      // A dispatch failure may synchronously abort the timeline. Never fire
+      // another due cue or overwrite the stopped state after that callback.
+      if (playState != TimelinePlayState::Running) return;
       nextCue++;
       yield();
     }
