@@ -310,7 +310,7 @@ struct ShowRuntimeOwner {
       return false;
     }
     const bool resume = rt.state == SHOW_STATE_PAUSED;
-    if (!preflight(resume ? timeline.cuesFired() : 0)) return false;
+    if (!preflight()) return false;
     if (rt.state == SHOW_STATE_FINISHED || rt.state == SHOW_STATE_IDLE) {
       if (!transitionLogged(SHOW_STATE_SHOW_LOADED, nowMs)) return false;
     }
@@ -392,7 +392,7 @@ struct ShowRuntimeOwner {
       if (sendFn) sendFn("REJECTED:SHOW:INVALID_TRANSITION");
       return false;
     }
-    if (!preflight(timeline.cuesFired())) return false;
+    if (!preflight()) return false;
     if (timeline.state() == TimelinePlayState::Paused) {
       timeline.Resume();
     } else if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
