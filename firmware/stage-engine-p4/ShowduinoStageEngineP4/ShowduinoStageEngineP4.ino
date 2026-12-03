@@ -78,6 +78,8 @@ enum class CommandSource : uint8_t {
 };
 
 static void notifyPendingClearSuperseded();
+static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen);
+static void showResetOutputs(const char *reason);
 
 // -----------------------------
 // Runtime state
