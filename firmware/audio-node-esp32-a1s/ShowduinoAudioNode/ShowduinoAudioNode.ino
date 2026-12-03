@@ -75,14 +75,14 @@ static void onEspNowCommand(const char *command, uint32_t sequence) {
       const auto result = sExecution.inspect(token, sequence, inner);
       if (result != Session::Accepted) {
         char reply[64];
-        snprintf(reply, sizeof(reply), "AUDIO:EXEC:%lu:%s", (unsigned long)sequence,
+        snprintf(reply, sizeof(reply), "AUDIO:EXEC:%08lx:%lu:%s", (unsigned long)token, (unsigned long)sequence,
                  result == Session::Duplicate ? "DUPLICATE" :
                  result == Session::Stale ? "STALE" : "WRONG_SESSION");
         audioEspNowSend(reply, sequence);
         return;
       }
       char receipt[64];
-      snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%lu:RECEIVED", (unsigned long)sequence);
+      snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:RECEIVED", (unsigned long)token, (unsigned long)sequence);
       audioEspNowSend(receipt, sequence);
       command = inner;
     } else {
