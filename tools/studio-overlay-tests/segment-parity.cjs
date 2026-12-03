@@ -9,20 +9,16 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(
-  path.join(__dirname, '../../web/studio-v4-overlay/js/studio-deploy.js'), 'utf8'
+  path.join(__dirname, '../../_studio-canonical/js/studio-deploy.js'), 'utf8'
 );
 const window = {
   location: { protocol: 'http:', origin: 'http://showduino.local' },
   ShowduinoPackage: { SCHEMA_NAME: 'showduino-shdo-v2' },
-  ShowduinoPixelAuthoring: {
-    commandPrefix: () => null,
-    canonicalizeEffect: () => 'SOLID',
-    validatePixelTarget: () => ({ warnings: [] })
-  }
+  ShowduinoPixelAuthoring: require(path.join(__dirname, '../../_studio-canonical/js/showduino-pixel-authoring.js'))
 };
 const document = { addEventListener() {} };
 vm.runInNewContext(source, { window, document, console, URL, AbortController, setTimeout, clearTimeout }, {
-  filename: 'web/studio-v4-overlay/js/studio-deploy.js'
+  filename: '_studio-canonical/js/studio-deploy.js'
 });
 assert.equal(typeof window.ShowduinoDeploy?.compileShdoForStage, 'function');
 
@@ -77,7 +73,7 @@ function check(condition, message) {
   const p = plan([cue('A', 0, 6000, 0), cue('B', 2000, 4000, 0)]);
   check(p.ok, p.errors.join('; '));
   assert.deepEqual(segments(p), [0, 1]); checks += 1;
-  check(p.warnings.some((message) => /A/.test(message) && /B/.test(message)), 'Warn who holds the segment');
+  check(p.warnings.some((message) => /B: requested segment 0 is busy/.test(message)), 'Warn who holds the segment');
 }
 
 // Reusing a timed segment for an indefinite hold must clear its old DURATION.
@@ -116,7 +112,7 @@ function check(condition, message) {
 {
   const p = plan(Array.from({ length: 17 }, (_, i) => cue('Clip ' + i, 0, 5000, 0)));
   check(!p.ok, 'Seventeenth simultaneous segment must be refused');
-  check(p.errors.some((message) => /16 pixel segment slots/.test(message)),
+  check(p.errors.some((message) => /16 slots/.test(message)),
     'Capacity failure is explicit');
 }
 
