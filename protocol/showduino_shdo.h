@@ -11,6 +11,7 @@
 
 #include "showduino_version.h"
 #include "showduino_ambience_command.h"
+#include "showduino_audio_node.h"
 #include "showduino_lamp_node.h"
 #include "showduino_pixel_node.h"
 #include "showduino_mosfet_node.h"
@@ -931,7 +932,7 @@ static bool shdoCompileMosfet(const ShdoClip &clip, const ShdoDevice *device,
 }
 
 static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
-                             ShdoCue *cues, uint16_t *count, ShdoStatus *status) {
+                             bool emitEndStop, ShdoCue *cues, uint16_t *count, ShdoStatus *status) {
   if (!device) {
     *status = SHDO_MISSING_DEVICE;
     return false;
@@ -954,7 +955,7 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
         (unsigned long)shdoClampU32(clip.params.volume, 0, 100, 100));
     if (!shdoAddCue(cues, count, clip.startMs, "AMBIENCE", volume, status) ||
         !shdoAddCue(cues, count, clip.startMs, "AMBIENCE", cmd, status)) return false;
-    if (clip.durationMs > 0 && !shdoAddCue(cues, count,
+    if (emitEndStop && clip.durationMs > 0 && !shdoAddCue(cues, count,
         clip.startMs + clip.durationMs, "AMBIENCE", "AMBIENCE:STOP", status)) return false;
     return true;
   }
@@ -962,7 +963,9 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
     *status = SHDO_UNSUPPORTED_DEVICE;
     return false;
   }
-  if (!clip.params.file[0] || strstr(clip.params.file, "..")) {
+  // Validate against the same path rule used at the actual Audio Node.
+  char resolved[SHOWDUINO_AUDIO_PATH_MAX + 1];
+  if (showduino_audio_resolve_asset_path(clip.params.file, resolved, sizeof(resolved)) != SHOWDUINO_AUDIO_PATH_OK) {
     *status = SHDO_UNSUPPORTED_ACTION;
     return false;
   }
@@ -973,7 +976,7 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
   shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:%s:%s",
            clip.params.loop ? "LOOP" : "PLAY", clip.params.file);
   if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
-  if (clip.durationMs > 0) {
+  if (emitEndStop && clip.durationMs > 0) {
     if (!shdoAddCue(cues, count, clip.startMs + clip.durationMs, "AUDIO",
                     "AUDIO:NODE:STOP", status)) {
       return false;
@@ -1424,7 +1427,23 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
                                 : shdoStatusName(status));
       }
     } else if (strcmp(type, "audio") == 0) {
-      if (!shdoCompileAudio(clip, device, cueBuf, &compiled, &status)) {
+      // Each audio route is a single physical playback voice. Once a later
+      // authored clip starts, the earlier clip no longer owns the global STOP.
+      // Separate P4 ambience and foreground Audio Node remain independent.
+      bool emitEndStop = true;
+      if (device && clip.durationMs) {
+        const uint64_t end = (uint64_t)clip.startMs + clip.durationMs;
+        for (uint16_t j = i + 1; j < clipCount && clips[j].startMs < end; ++j) {
+          const ShdoClip &later = clips[j];
+          if (!later.enabled || later.command[0] || strcmp(later.type, "audio")) continue;
+          const ShdoDevice *other = shdoFindDevice(devices, deviceCount, later.targetDeviceId);
+          if (other && !strcmp(device->route, other->route)) {
+            emitEndStop = false;
+            break;
+          }
+        }
+      }
+      if (!shdoCompileAudio(clip, device, emitEndStop, cueBuf, &compiled, &status)) {
         return fail(status, status == SHDO_MISSING_DEVICE
                                 ? "audio clip is missing a bound Audio Node"
                                 : shdoStatusName(status));
