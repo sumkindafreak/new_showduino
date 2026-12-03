@@ -22,7 +22,7 @@
 #define SHOWDUINO_EMERGENCY_NODE_BOARD          "ESP32-C3 Super Mini OLED"
 #define SHOWDUINO_EMERGENCY_NODE_GPIO_VERIFIED  0
 
-#define SHOWDUINO_ESPNOW_CHANNEL                1
+#include "../../../protocol/showduino_radio.h"
 #define SHOWDUINO_ESTOP_NODE_AP_PASSWORD        "showduino"
 #define SHOWDUINO_ESTOP_NODE_OLED_REFRESH_MS    400UL
 

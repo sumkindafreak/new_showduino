@@ -109,7 +109,7 @@
 #define SHOWDUINO_COMMS_UART_TX_PIN    17
 #endif
 
-#define SHOWDUINO_ESPNOW_CHANNEL       1
+#include "../../../protocol/showduino_radio.h"
 
 /*
  * Onboard addressable RGB â€” COMMS STATUS only.

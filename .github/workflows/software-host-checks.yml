@@ -59,6 +59,10 @@ jobs:
           node tools/director-tests/test_bus_assignments.cjs
           node tools/director-tests/test_emergency_reconnect.cjs
           node tools/director-tests/test_live_status_refresh.cjs
+          g++ -std=c++17 -Iprotocol tools/director-tests/test_radio_channel.cpp -o "$RUNNER_TEMP/radio-standard"
+          "$RUNNER_TEMP/radio-standard"
+          g++ -std=c++17 -Iprotocol -DSHOWDUINO_CHAMBER_BENCH=1 tools/director-tests/test_radio_channel.cpp -o "$RUNNER_TEMP/radio-bench"
+          "$RUNNER_TEMP/radio-bench"
           node tools/director-tests/test_estop_production.cjs
           node tools/audio-node-tests/test_live_headphones.cjs
           node tools/audio-node-tests/test_codec_playback.cjs
