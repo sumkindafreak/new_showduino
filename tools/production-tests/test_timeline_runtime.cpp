@@ -29,7 +29,78 @@ static void loadTwoCueTimeline(ShowRuntimeOwner &owner, ShowEngineState &legacy,
          "commit staged timeline");
 }
 
+
+static bool audioReady = false;
+static int resets = 0;
+static char resetReason[40] = {};
+static char lastReply[96] = {};
+static bool cueReady(const char *cmd, char *reason, size_t cap) {
+  if (std::strncmp(cmd, "AUDIO:NODE:", 11) == 0 && !audioReady) {
+    std::snprintf(reason, cap, "NODE_NOT_READY:AUDIO");
+    return false;
+  }
+  return true;
+}
+static void resetOutputs(const char *reason) {
+  ++resets;
+  std::snprintf(resetReason, sizeof(resetReason), "%s", reason);
+}
+static void reply(const char *line) {
+  std::snprintf(lastReply, sizeof(lastReply), "%s", line);
+}
+static void testReadinessAndShutdown() {
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(reply);
+  owner.setOutputHooks(cueReady, resetOutputs);
+  owner.bootToIdle();
+  loadTwoCueTimeline(owner, legacy, "Local only");
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "local timeline starts with optional audio offline");
+  expect(!owner.handleRun(gShowduinoTestMillis, &legacy), "duplicate start cannot restart active clock");
+  expect(!owner.handleTlBegin(false), "active show rejects replacement load");
+  owner.handleStop(gShowduinoTestMillis, &legacy);
+  expect(std::strcmp(resetReason, "SHOW_STOP") == 0, "normal stop invokes shutdown");
+  expect(owner.handleTlBegin(false), "begin audio timeline");
+  expect(owner.handleTlCue(0, "AUDIO:NODE:PLAY:test.wav"), "stage audio cue");
+  expect(owner.handleTlCue(1000, "AUDIO:NODE:STOP"), "stage stop cue");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Audio", false), "commit audio timeline");
+  const int before = resets;
+  expect(!owner.handleRun(gShowduinoTestMillis, &legacy), "required offline audio blocks start");
+  expect(owner.rt.state == SHOW_STATE_SHOW_LOADED && owner.timeline.state() == TimelinePlayState::Stopped,
+         "rejected start leaves timeline and state unchanged");
+  expect(resets == before && std::strcmp(lastReply, "SHOW:START:REJECTED:NODE_NOT_READY:AUDIO") == 0,
+         "preflight reports missing node without resetting outputs");
+  audioReady = true;
+  expect(owner.handleTlBegin(false), "begin unfinished replacement");
+  expect(!owner.handleRun(gShowduinoTestMillis, &legacy), "open upload blocks start");
+  owner.abortTimelineLoad();
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "ready audio allows start");
+  expect(std::strcmp(resetReason, "SHOW_START") == 0, "fresh start resets outputs");
+  owner.handlePause(gShowduinoTestMillis, &legacy);
+  audioReady = false;
+  expect(!owner.handleResume(gShowduinoTestMillis, &legacy), "offline audio blocks resume");
+  audioReady = true;
+  const int beforeResume = resets;
+  expect(owner.handleResume(gShowduinoTestMillis, &legacy), "ready audio allows resume");
+  expect(resets == beforeResume, "resume does not clear active outputs");
+  gShowduinoTestMillis += 1000;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_FINISHED && std::strcmp(resetReason, "SHOW_FINISHED") == 0,
+         "natural completion invokes shutdown");
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "repeat performance starts");
+  expect(std::strcmp(resetReason, "SHOW_START") == 0, "repeat starts with clean outputs");
+  owner.onEmergencyStop(gShowduinoTestMillis, &legacy);
+  const int beforeEmergencyStop = resets;
+  owner.handleStop(gShowduinoTestMillis, &legacy);
+  expect(resets == beforeEmergencyStop, "stop during emergency preserves emergency output override");
+  owner.onEmergencyCleared(gShowduinoTestMillis, &legacy);
+  expect(owner.handleUnload(gShowduinoTestMillis, &legacy), "unload after clear");
+  expect(std::strcmp(resetReason, "PRODUCTION_UNLOAD") == 0, "unload invokes shutdown");
+}
+
 int main() {
+  testReadinessAndShutdown();
+  gShowduinoTestMillis = 0;
   ShowRuntimeOwner owner;
   ShowEngineState legacy;
   owner.begin(nullptr);
