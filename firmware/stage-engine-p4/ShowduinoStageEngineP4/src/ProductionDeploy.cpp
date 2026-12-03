@@ -125,7 +125,7 @@ static bool handleBegin(const char *body, int *statusOut, String *jsonOut) {
   uint32_t uploadId = 0;
   showduino_json_u32_field(body, "uploadId", &uploadId);
   if (timedOut()) freeDoc();
-  if (uploadId && sSession == DeploySession::Open) {
+  if ((uploadId || sUploadId) && sSession == DeploySession::Open) {
     if (sUploadId == uploadId && sExpected == bytes && sCrc == crc) {
       sStartMs = millis();
       reply(statusOut, jsonOut, 200, statusJson(true, "open"));
