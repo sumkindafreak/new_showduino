@@ -40,7 +40,7 @@ jobs:
         with:
           repository: sumkindafreak/showduino.com
           # Keep compiler parity reproducible while website PR #100 is under review.
-          ref: 5aedf2f90065433efd3cc16e581abdfe03396973
+          ref: f8f9b9252c911eba99a8773e02305660c5b52b33
           path: _studio-canonical
           persist-credentials: false
       - name: S3 embedded Studio pixel-segment regression checks
