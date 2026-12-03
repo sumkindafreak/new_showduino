@@ -303,6 +303,8 @@ struct ShdoParams {
   bool haveR, haveG, haveB;
   bool haveLength, haveCount;
   bool haveDuty;
+  bool state;
+  bool haveState;
   uint32_t segment;
   bool haveSegment;
 };
@@ -504,6 +506,9 @@ static bool shdoParseParams(ShdoJson &r, ShdoParams *params) {
     } else if (strcmp(key, "duty") == 0) {
       if (!r.u32(&params->duty)) return false;
       params->haveDuty = true;
+    } else if (strcmp(key, "state") == 0) {
+      if (!r.boolean(&params->state)) return false;
+      params->haveState = true;
     } else if (strcmp(key, "pulseMs") == 0) {
       if (!r.u32(&params->pulseMs)) return false;
     } else if (strcmp(key, "fadeInMs") == 0) {
@@ -862,6 +867,12 @@ static bool shdoCompileMosfet(const ShdoClip &clip, const ShdoDevice *device,
   auto addAt = [&](uint32_t t, const char *line) -> bool {
     return shdoAddCue(cues, count, t, "MOSFET", line, status);
   };
+
+  // Explicit OFF overrides duty, mode and timing. Never schedule a stale end cue.
+  if (clip.params.haveState && !clip.params.state) {
+    shdoFormatCommand(cmd, sizeof(cmd), "MOSFET:NODE:%s:OUT:%u:OFF", nid, (unsigned)ch);
+    return addAt(clip.startMs, cmd);
+  }
 
   if (strcmp(mode, "pulse") == 0) {
     uint32_t pulseMs = clip.params.pulseMs ? clip.params.pulseMs : clip.durationMs;
