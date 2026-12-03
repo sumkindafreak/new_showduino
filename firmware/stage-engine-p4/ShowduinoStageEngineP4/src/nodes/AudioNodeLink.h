@@ -8,6 +8,8 @@ struct AudioNodeStatus {
   bool seen = false;
   bool online = false;
   bool pending = false;
+  bool executionReady = false;
+  uint32_t executionReceiptFailures = 0;
   uint8_t volume = 80;
   uint32_t lastSeq = 0;
   uint32_t pendingSeq = 0;
