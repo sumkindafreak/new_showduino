@@ -120,6 +120,15 @@ int main() {
   const ShdoStatus weak = shdoCompile(kWeakSafety, std::strlen(kWeakSafety), &manifest, cues, 8,
                                       &count, err, sizeof(err));
   expect(weak == SHDO_SAFETY_WEAKENED, "rejects autoResume");
+  {
+    const char *missing = R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"missing","name":"Missing"},"clips":[{"id":"x","startMs":0,"type":"test"}]})";
+    const char *empty = R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"empty","name":"Empty"},"safety":{},"clips":[{"id":"x","startMs":0,"type":"test"}]})";
+    for (const char *doc : {missing, empty}) {
+      uint16_t count = 0;
+      expect(shdoCompile(doc, strlen(doc), &manifest, cues, 8, &count, err, sizeof(err)) == SHDO_SAFETY_WEAKENED,
+             "missing or empty safety declaration refused");
+    }
+  }
 
   static const char *kPixelNode =
       "{\n"
@@ -617,7 +626,7 @@ int main() {
   // Exercise action member order through the public compiler, not a parser mock.
   {
     auto actionDocument = [](const std::string &action) {
-      return std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"action_order","name":"Action order"},"devices":[{"id":"sound","type":"audio-node","binding":{"route":"audio-node","nodeId":"AUDIO-01"}}],"clips":[{"id":"sound_cue","type":"audio","targetDeviceId":"sound","startMs":1000,"durationMs":1000,"action":)") + action + "}]}";
+      return std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},"project":{"id":"action_order","name":"Action order"},"devices":[{"id":"sound","type":"audio-node","binding":{"route":"audio-node","nodeId":"AUDIO-01"}}],"clips":[{"id":"sound_cue","type":"audio","targetDeviceId":"sound","startMs":1000,"durationMs":1000,"action":)") + action + "}]}";
     };
     for (const char *action : {
          R"({"type":"audio","value":"fallback.wav","params":{"file":"explicit.wav","volume":34}})",
@@ -639,6 +648,67 @@ int main() {
       expect(shdoCompile(doc.c_str(),doc.size(),&m,actionCues,8,&n,err,sizeof(err))!=SHDO_OK && n==0,
              "malformed action value refuses the production without exposing cues");
     }
+  }
+
+
+  // AUD-C03: explicit OFF must win over duty, mode and duration, in either
+  // canonical action.params or the supported legacy clip-level params form.
+  for (const char *mode : {"hold", "pulse", "fade"}) {
+    for (bool actionParams : {false, true}) {
+      for (const char *state : {"false", "true", "null"}) {
+        const std::string params = std::string(R"({"out":"out1","mode":")") + mode
+            + R"(","duty":100,"pulseMs":500,"fadeInMs":100,"fadeOutMs":100,"safeOff":true)"
+            + (std::strcmp(state, "null") == 0 ? "" : std::string(",\"state\":") + state) + "}";
+        const std::string member = actionParams
+            ? std::string(R"("action":{"type":"mosfet","params":)") + params + "}"
+            : std::string(R"("params":)") + params;
+        const std::string doc = std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},"project":{"id":"mosfet_off","name":"MOSFET off"},"devices":[{"id":"smoke","type":"mosfet","binding":{"route":"mosfet-node","nodeId":"MOSFET-01"}}],"clips":[{"id":"off","type":"mosfet","targetDeviceId":"smoke","startMs":123,"durationMs":1000,)") + member + "}]}";
+        ShdoManifest m{}; ShdoCue c[8]{}; uint16_t n = 0;
+        const auto status = shdoCompile(doc.c_str(), doc.size(), &m, c, 8, &n, err, sizeof(err));
+        expect(status == SHDO_OK, "MOSFET state fixture compiles");
+        if (std::strcmp(state, "false") == 0) {
+          expect(n == 1 && c[0].timeMs == 123 &&
+                 std::strcmp(c[0].command, "MOSFET:NODE:MOSFET-01:OUT:1:OFF") == 0,
+                 "explicit state:false emits exactly one immediate OFF");
+        } else {
+          const std::string expected = std::string("MOSFET:NODE:MOSFET-01:OUT:1:") +
+              (std::strcmp(mode, "hold") == 0 ? "LEVEL:100" :
+               std::strcmp(mode, "pulse") == 0 ? "PULSE:100:500" : "FADE:100:100");
+          expect(n > 0 && c[0].timeMs == 123 && expected == c[0].command,
+                 "state:true or omitted preserves existing active cue semantics");
+        }
+      }
+    }
+  }
+
+  {
+    const std::string prefix = R"({"schema":"showduino-production-v2","package":{"version":2},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},"project":{"id":"audio_overlap","name":"Audio overlap"},"devices":[{"id":"sound","type":"audio-node","binding":{"route":"audio-node"}},{"id":"bed","type":"p4-ambience","binding":{"route":"p4-ambience"}}],"clips":[)";
+    auto clip = [](const char *id,const char *device,const char *file,unsigned start,unsigned duration) {
+      char b[512];
+      snprintf(b,sizeof(b),R"({"id":"%s","type":"audio","targetDeviceId":"%s","startMs":%u,"durationMs":%u,"params":{"file":"%s","volume":60}})",id,device,start,duration,file);
+      return std::string(b);
+    };
+    auto compile = [&](const std::string &body, ShdoCue *c, uint16_t *n) {
+      const std::string doc = prefix + body + "]}";
+      ShdoManifest m{};
+      return shdoCompile(doc.c_str(),doc.size(),&m,c,16,n,err,sizeof(err));
+    };
+    ShdoCue c[16]{};
+    uint16_t n=0;
+    auto body = clip("a","sound","same.wav",0,1000)+","+clip("b","sound","same.wav",500,1500)+","+clip("c","bed","bed.wav",0,800);
+    expect(compile(body,c,&n)==SHDO_OK,"overlapping audio and independent ambience compile");
+    bool oldStop=false,newStop=false,bedStop=false;
+    for(unsigned i=0;i<n;++i){
+      oldStop|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
+      newStop|=c[i].timeMs==2000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
+      bedStop|=c[i].timeMs==800&&!strcmp(c[i].command,"AMBIENCE:STOP");
+    }
+    expect(!oldStop&&newStop&&bedStop,"older clip cannot stop newer same-file playback; independent ambience stops normally");
+    expect(compile(clip("bad","sound","wrong.ogg",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject unsupported audio extension at compile");
+    expect(compile(clip("bad","sound","bad name.wav",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject invalid audio path at compile");
+    auto badVolume=clip("bad","sound","valid.wav",0,100);
+    badVolume.replace(badVolume.find("\"volume\":60"),11,"\"volume\":101");
+    expect(compile(badVolume,c,&n)==SHDO_UNSUPPORTED_ACTION,"reject volume 101 instead of silently playing full volume");
   }
 
   return failures ? 1 : 0;

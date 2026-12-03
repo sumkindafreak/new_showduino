@@ -183,13 +183,13 @@ int main(int argc, char **argv) {
   // The fault this branch repairs: action.value before params, and after params.
   {
     const char *valueFirst =
-        "{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+        "{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},\"safety\":{\"policy\":\"firmware-authoritative\",\"productionCannotDisable\":true,\"emergency\":{\"autoResume\":false,\"requiresManualClear\":true,\"stopTimeline\":true,\"pixelOverride\":\"all-white\"}},"
         "\"project\":{\"id\":\"value_first\",\"name\":\"Value first\"},"
         "\"devices\":[{\"id\":\"a\",\"type\":\"audio-node\",\"binding\":{\"route\":\"audio-node\"}}],"
         "\"clips\":[{\"id\":\"c1\",\"type\":\"audio\",\"startMs\":0,\"durationMs\":500,\"targetDeviceId\":\"a\","
         "\"action\":{\"type\":\"audio\",\"value\":\"one.wav\",\"notes\":\"\",\"params\":{\"file\":\"one.wav\",\"volume\":50}}}]}";
     const char *valueLast =
-        "{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+        "{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},\"safety\":{\"policy\":\"firmware-authoritative\",\"productionCannotDisable\":true,\"emergency\":{\"autoResume\":false,\"requiresManualClear\":true,\"stopTimeline\":true,\"pixelOverride\":\"all-white\"}},"
         "\"project\":{\"id\":\"value_last\",\"name\":\"Value last\"},"
         "\"devices\":[{\"id\":\"a\",\"type\":\"audio-node\",\"binding\":{\"route\":\"audio-node\"}}],"
         "\"clips\":[{\"id\":\"c1\",\"type\":\"audio\",\"startMs\":0,\"durationMs\":500,\"targetDeviceId\":\"a\","
