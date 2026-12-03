@@ -963,6 +963,12 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
     *status = SHDO_UNSUPPORTED_DEVICE;
     return false;
   }
+  // Command-length failure takes precedence over path format; the existing
+  // diagnostics and 63-byte wire boundary remain stable.
+  if (strlen(clip.params.file) + strlen("AUDIO:NODE:PLAY:") >= SHOWDUINO_SHDO_CMD_MAX) {
+    *status = SHDO_COMMAND_TOO_LONG;
+    return false;
+  }
   // Validate against the same path rule used at the actual Audio Node.
   char resolved[SHOWDUINO_AUDIO_PATH_MAX + 1];
   if (showduino_audio_resolve_asset_path(clip.params.file, resolved, sizeof(resolved)) != SHOWDUINO_AUDIO_PATH_OK) {
