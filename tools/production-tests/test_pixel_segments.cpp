@@ -90,7 +90,7 @@ static void compareWithStudio(const std::string &dir, int *shows) {
 }
 
 static std::string show(const std::string &clips, const char *route = "p4-show-pixels") {
-  return std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+  return std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},\"safety\":{\"policy\":\"firmware-authoritative\",\"productionCannotDisable\":true,\"emergency\":{\"autoResume\":false,\"requiresManualClear\":true,\"stopTimeline\":true,\"pixelOverride\":\"all-white\"}},"
                      "\"project\":{\"id\":\"segment_unit\",\"name\":\"Segment unit\"},"
                      "\"devices\":[{\"id\":\"line\",\"type\":\"p4-pixel-line\",\"binding\":{\"route\":\"") + route + "\"}}],"
          "\"clips\":[" + clips + "]}";
