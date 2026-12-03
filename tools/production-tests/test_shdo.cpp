@@ -681,5 +681,32 @@ int main() {
     }
   }
 
+  {
+    const std::string prefix = R"({"schema":"showduino-production-v2","package":{"version":2},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},"project":{"id":"audio_overlap","name":"Audio overlap"},"devices":[{"id":"sound","type":"audio-node","binding":{"route":"audio-node"}},{"id":"bed","type":"p4-ambience","binding":{"route":"p4-ambience"}}],"clips":[)";
+    auto clip = [](const char *id,const char *device,const char *file,unsigned start,unsigned duration) {
+      char b[512];
+      snprintf(b,sizeof(b),R"({"id":"%s","type":"audio","targetDeviceId":"%s","startMs":%u,"durationMs":%u,"params":{"file":"%s","volume":60}})",id,device,start,duration,file);
+      return std::string(b);
+    };
+    auto compile = [&](const std::string &body, ShdoCue *c, uint16_t *n) {
+      const std::string doc = prefix + body + "]}";
+      ShdoManifest m{};
+      return shdoCompile(doc.c_str(),doc.size(),&m,c,16,n,err,sizeof(err));
+    };
+    ShdoCue c[16]{};
+    uint16_t n=0;
+    auto body = clip("a","sound","same.wav",0,1000)+","+clip("b","sound","same.wav",500,1500)+","+clip("c","bed","bed.wav",0,800);
+    expect(compile(body,c,&n)==SHDO_OK,"overlapping audio and independent ambience compile");
+    bool oldStop=false,newStop=false,bedStop=false;
+    for(unsigned i=0;i<n;++i){
+      oldStop|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
+      newStop|=c[i].timeMs==2000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
+      bedStop|=c[i].timeMs==800&&!strcmp(c[i].command,"AMBIENCE:STOP");
+    }
+    expect(!oldStop&&newStop&&bedStop,"older clip cannot stop newer same-file playback; independent ambience stops normally");
+    expect(compile(clip("bad","sound","wrong.ogg",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject unsupported audio extension at compile");
+    expect(compile(clip("bad","sound","bad name.wav",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject invalid audio path at compile");
+  }
+
   return failures ? 1 : 0;
 }
