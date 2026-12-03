@@ -70,6 +70,9 @@ private:
   bool readText(const char *path, size_t maxBytes, char **out, size_t *outLen);
   bool writeText(const char *path, const char *data, size_t len);
   bool ensureDir(const char *path);
+  void runtimeFolder(const char *id, char *out, size_t cap) const;
+  bool removeGeneration(const char *folder);
+  bool verifyText(const char *path, const char *expected, size_t length);
   void setError(const char *message);
 };
 

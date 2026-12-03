@@ -55,6 +55,7 @@ public:
     return File(state_->entries[state_->next++]);
   }
 
+  void flush() {}
   void close() { state_.reset(); }
 
 private:
@@ -113,6 +114,18 @@ public:
     }
     return std::filesystem::exists(resolved) ? File(resolved) : File();
   }
+
+  // Fault injection: fail exactly the next rename to the chosen destination.
+  std::string failRenameTo;
+  bool rename(const char *from, const char *to) {
+    if (!from || !to) return false;
+    if (failRenameTo == to) { failRenameTo.clear(); return false; }
+    std::error_code ec;
+    if (std::filesystem::exists(resolve(to))) return false;
+    std::filesystem::rename(resolve(from), resolve(to), ec);
+    return !ec;
+  }
+  bool rmdir(const char *path) { return remove(path); }
 
   bool remove(const char *path) {
     if (!path) return false;
