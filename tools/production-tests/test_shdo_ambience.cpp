@@ -32,7 +32,10 @@ int main(){
  std::string journey((std::istreambuf_iterator<char>(input)),{});assert(!journey.empty());
  ShdoManifest manifest{};uint16_t count=0;char error[128];
  assert(shdoCompile(journey.c_str(),journey.size(),&manifest,cues,512,&count,error,sizeof(error))==SHDO_OK);
- assert(count==417); // overlapping authored P4 ambience supersedes one obsolete STOP
+ assert(count==405); // Recovery-only clips are absent from the compiled timeline.
+ assert(journey.find("recovery-bed-")==std::string::npos);
+ assert(journey.find("a-recovery-lamp-")==std::string::npos);
+ assert(journey.find("recovery-lamp-fx-")==std::string::npos);
  for(unsigned i=1;i<count;++i)assert(cues[i-1].timeMs<=cues[i].timeMs);
  static char json[131072];static ProductionCue restored[512];ProductionTimeline tl{};ProductionParseResult result{};
  auto len=shdoWriteTimelineJson(json,sizeof(json),cues,count);

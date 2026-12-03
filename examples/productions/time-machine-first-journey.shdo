@@ -11,8 +11,8 @@
     "name": "Time Machine - The First Journey",
     "description": "Startup, prehistoric encounter, underwater arrival and a final electrical fault. Three minutes.",
     "author": "Toby",
-    "version": "1.1.0",
-    "revision": 2,
+    "version": "1.1.1",
+    "revision": 3,
     "duration": 180000
   },
   "architecture": {
@@ -184,96 +184,6 @@
     }
   ],
   "clips": [
-    {
-      "id": "a-recovery-lamp-172000",
-      "trackId": "track-lamp",
-      "name": "Electrical scene lamp baseline",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 172000,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "STEADY_FLAME",
-          "brightness": 80
-        }
-      }
-    },
-    {
-      "id": "a-recovery-lamp-156000",
-      "trackId": "track-lamp",
-      "name": "Scene lamp baseline",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 156000,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "STEADY_FLAME",
-          "brightness": 80
-        }
-      }
-    },
-    {
-      "id": "a-recovery-lamp-100000",
-      "trackId": "track-lamp",
-      "name": "Scene lamp baseline",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 100000,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "STEADY_FLAME",
-          "brightness": 80
-        }
-      }
-    },
-    {
-      "id": "a-recovery-lamp-44000",
-      "trackId": "track-lamp",
-      "name": "Scene lamp baseline",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 44000,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "STEADY_FLAME",
-          "brightness": 80
-        }
-      }
-    },
-    {
-      "id": "a-recovery-lamp-18000",
-      "trackId": "track-lamp",
-      "name": "Scene lamp baseline",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 18000,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "STEADY_FLAME",
-          "brightness": 80
-        }
-      }
-    },
     {
       "id": "cue-001",
       "trackId": "track-story",
@@ -2080,116 +1990,6 @@
         "targetDeviceId": "mosfet-node"
       },
       "targetDeviceId": "mosfet-node"
-    },
-    {
-      "id": "recovery-bed-18000",
-      "trackId": "track-p4-bed",
-      "name": "Scene machine bed",
-      "type": "audio",
-      "targetDeviceId": "p4-ambience",
-      "startMs": 18000,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "audio",
-        "targetDeviceId": "p4-ambience",
-        "params": {
-          "file": "machine.wav",
-          "volume": 30,
-          "loop": true
-        }
-      }
-    },
-    {
-      "id": "recovery-bed-44000",
-      "trackId": "track-p4-bed",
-      "name": "Scene machine bed",
-      "type": "audio",
-      "targetDeviceId": "p4-ambience",
-      "startMs": 44000,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "audio",
-        "targetDeviceId": "p4-ambience",
-        "params": {
-          "file": "machine.wav",
-          "volume": 30,
-          "loop": true
-        }
-      }
-    },
-    {
-      "id": "recovery-lamp-fx-44000",
-      "trackId": "track-lamp",
-      "name": "Lamp effect after ignition",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 46500,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "UNSTABLE",
-          "brightness": 70
-        }
-      }
-    },
-    {
-      "id": "recovery-lamp-fx-100000",
-      "trackId": "track-lamp",
-      "name": "Lamp effect after ignition",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 102500,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "UNSTABLE",
-          "brightness": 70
-        }
-      }
-    },
-    {
-      "id": "recovery-lamp-fx-156000",
-      "trackId": "track-lamp",
-      "name": "Lamp effect after ignition",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 158500,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "UNSTABLE",
-          "brightness": 70
-        }
-      }
-    },
-    {
-      "id": "recovery-lamp-fx-172000",
-      "trackId": "track-lamp",
-      "name": "Lamp effect after ignition",
-      "type": "lamp",
-      "targetDeviceId": "lamp-node",
-      "startMs": 174500,
-      "durationMs": 0,
-      "enabled": true,
-      "action": {
-        "type": "lamp",
-        "targetDeviceId": "lamp-node",
-        "params": {
-          "effect": "FLARE",
-          "brightness": 100
-        }
-      }
     }
   ],
   "markers": [
@@ -2350,6 +2150,6 @@
     "authoringSource": "original-time-machine-adaptation",
     "notes": "Linear 180s adaptation through the electrical jolt before wartime arrival. No emergency assertion or clear is authored. Lamp sound unverified. MOSFET channels assumed lighting at 25%. Logical node IDs LED-01/AUDIO-01/LAMP-01/MOSFET-01. P4 machine.wav is a copy of machine_only_ambience.wav. New timed-ambience firmware required.",
     "reference": "https://github.com/sumkindafreak/new_showduino/blob/main/archive/showduino-0.1/original-time-machine-controller.ino",
-    "sceneRecovery": "Named SCENE log checkpoints carry complete scene startup. Clear emergency first, then explicit confirmed restart. Earlier cues are never replayed. Lamp baselines use STEADY_FLAME; scene FX repeat after 2.5 seconds to allow cold ignition."
+    "sceneRecovery": "Named SCENE log checkpoints identify rehearsal start positions, not reconstructed state. Continuous performance does not replay recovery-only cues. After an emergency, clear does not resume; restart the full production unless the operator deliberately rebuilds all required scene state before a rehearsal checkpoint. Pause does not freeze external node effects."
   }
 }
