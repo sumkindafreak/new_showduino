@@ -31,5 +31,16 @@ int main() {
          "hex decode");
   const char sample[] = "Hi";
   expect(showduino_crc32_ieee(sample, 2) != 0, "crc32 non-zero");
+  uint8_t staged[6] = {};
+  const uint8_t first[] = {1,2,3}, second[] = {4,5,6}, changed[] = {1,9,3};
+  size_t used=0;
+  expect(showduino_deploy_append(staged,6,&used,0,first,3)==SHOWDUINO_DEPLOY_APPENDED && used==3,"append first chunk");
+  expect(showduino_deploy_append(staged,6,&used,0,first,3)==SHOWDUINO_DEPLOY_DUPLICATE && used==3,"lost ACK retry does not duplicate bytes");
+  expect(showduino_deploy_append(staged,6,&used,0,changed,3)==SHOWDUINO_DEPLOY_BAD_OFFSET && used==3,"conflicting retransmission refused");
+  expect(showduino_deploy_append(staged,6,&used,4,second,2)==SHOWDUINO_DEPLOY_BAD_OFFSET && used==3,"gap refused");
+  expect(showduino_deploy_append(staged,6,&used,2,second,3)==SHOWDUINO_DEPLOY_BAD_OFFSET && used==3,"overlapping extension refused");
+  expect(showduino_deploy_append(staged,6,&used,3,second,3)==SHOWDUINO_DEPLOY_APPENDED && used==6,"complete exact document");
+  expect(showduino_deploy_append(staged,6,&used,6,first,3)==SHOWDUINO_DEPLOY_BAD_OFFSET && used==6,"overflow refused");
+  expect(!memcmp(staged,"\x01\x02\x03\x04\x05\x06",6),"correct final contents");
   return failures ? 1 : 0;
 }
