@@ -1,11 +1,11 @@
 {
-  "buildHash": "553be59e315e",
-  "buildUtc": "2026-12-03T16:09:00Z",
+  "buildHash": "1f712faafdda",
+  "buildUtc": "2026-12-03T22:28:31Z",
   "source": "web/showduino-studio + canonical website Studio V4",
   "output": "firmware/s3-comms-controller/ShowduinoS3CommsController/src/web/WebAssets.generated.h",
   "assetCount": 47,
-  "rawBytes": 939006,
-  "embeddedBytes": 242384,
+  "rawBytes": 932936,
+  "embeddedBytes": 242006,
   "bundledModules": [
     "/js/utils.js",
     "/js/router.js",
@@ -29,11 +29,11 @@
   "authoringStudio": {
     "repo": "sumkindafreak/showduino.com",
     "ref": "main",
-    "commit": "f8f9b9252c911eba99a8773e02305660c5b52b33",
+    "commit": "06820c8fffb48cf96aacbdb8554bfefb3f3b595f",
     "route": "/studio/",
     "assetCount": 44,
-    "rawBytes": 763171,
-    "embeddedBytes": 200544,
+    "rawBytes": 757582,
+    "embeddedBytes": 200191,
     "sourceFiles": [
       "css/studio-daw.css",
       "css/studio-inspector.css",
@@ -101,15 +101,15 @@
     {
       "path": "/index.html",
       "mime": "text/html; charset=utf-8",
-      "raw": 10720,
-      "embedded": 3470,
+      "raw": 10661,
+      "embedded": 3464,
       "gzip": true
     },
     {
       "path": "/css/studio.css",
       "mime": "text/css; charset=utf-8",
-      "raw": 12749,
-      "embedded": 2952,
+      "raw": 12327,
+      "embedded": 2933,
       "gzip": true
     },
     {
@@ -122,8 +122,8 @@
     {
       "path": "/studio/index.html",
       "mime": "text/html; charset=utf-8",
-      "raw": 11126,
-      "embedded": 3031,
+      "raw": 10906,
+      "embedded": 3018,
       "gzip": true
     },
     {
@@ -171,8 +171,8 @@
     {
       "path": "/studio/css/studio-v4.css",
       "mime": "text/css; charset=utf-8",
-      "raw": 27338,
-      "embedded": 5957,
+      "raw": 26661,
+      "embedded": 5928,
       "gzip": true
     },
     {
@@ -199,8 +199,8 @@
     {
       "path": "/studio/js/api.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 7353,
-      "embedded": 2389,
+      "raw": 7168,
+      "embedded": 2376,
       "gzip": true
     },
     {
@@ -227,8 +227,8 @@
     {
       "path": "/studio/js/showduino-mosfet-authoring.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 7039,
-      "embedded": 2122,
+      "raw": 6822,
+      "embedded": 2107,
       "gzip": true
     },
     {
@@ -241,8 +241,8 @@
     {
       "path": "/studio/js/timeline.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 65796,
-      "embedded": 14171,
+      "raw": 64224,
+      "embedded": 14102,
       "gzip": true
     },
     {
@@ -262,8 +262,8 @@
     {
       "path": "/studio/js/timeline-professional-inspector.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 16926,
-      "embedded": 4345,
+      "raw": 16653,
+      "embedded": 4327,
       "gzip": true
     },
     {
@@ -283,8 +283,8 @@
     {
       "path": "/studio/js/audio_browser.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 9718,
-      "embedded": 2712,
+      "raw": 9488,
+      "embedded": 2697,
       "gzip": true
     },
     {
@@ -367,15 +367,15 @@
     {
       "path": "/studio/js/studio-live-layers.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 6658,
-      "embedded": 2266,
+      "raw": 6533,
+      "embedded": 2253,
       "gzip": true
     },
     {
       "path": "/studio/js/studio-responsive-editor.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 3135,
-      "embedded": 1141,
+      "raw": 3077,
+      "embedded": 1135,
       "gzip": true
     },
     {
@@ -388,8 +388,8 @@
     {
       "path": "/studio/js/studio-v4.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 51489,
-      "embedded": 13088,
+      "raw": 50731,
+      "embedded": 13054,
       "gzip": true
     },
     {
@@ -416,15 +416,15 @@
     {
       "path": "/studio/css/studio-mobile-simple.css",
       "mime": "text/css; charset=utf-8",
-      "raw": 15042,
-      "embedded": 3659,
+      "raw": 14714,
+      "embedded": 3644,
       "gzip": true
     },
     {
       "path": "/studio/js/studio-mobile.js",
       "mime": "text/javascript; charset=utf-8",
-      "raw": 50353,
-      "embedded": 12013,
+      "raw": 49407,
+      "embedded": 11900,
       "gzip": true
     }
   ]
