@@ -41,5 +41,13 @@ int main() {
   assert(!unwrap("X:00000000:AUDIO:NODE:STOP", parsed, cmd));
   assert(!unwrap("X:gggggggg:AUDIO:NODE:STOP", parsed, cmd));
   assert(!wrap(wire, 12, node.token, longest));
+  assert(classifyOutcome(true, "RECEIVED") == Outcome::Pending);
+  assert(classifyOutcome(true, "STARTED") == Outcome::Confirmed);
+  assert(classifyOutcome(true, "FAILED") == Outcome::Failed);
+  assert(classifyOutcome(true, "DUPLICATE") == Outcome::Failed);
+  assert(classifyOutcome(true, "WRONG_SESSION") == Outcome::Failed);
+  assert(classifyOutcome(true, "STARTED:extra") == Outcome::Ignore);
+  assert(classifyOutcome(false, "RECEIVED") == Outcome::Confirmed);
+  assert(classifyOutcome(false, "STARTED") == Outcome::Ignore);
   puts("PASS: audio replay guard, duplicate, old PLAY/STOP, session rotation, zero sequence, wraparound and wire bounds");
 }

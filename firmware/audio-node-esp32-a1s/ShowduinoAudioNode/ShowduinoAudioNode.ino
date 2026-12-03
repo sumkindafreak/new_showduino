@@ -36,7 +36,7 @@ static void onEspNowCommand(const char *command, uint32_t sequence) {
   if (!command || !*command) return;
   using namespace ShowduinoAudioExecution;
   if (audioOwnerMode() != SHOWDUINO_OWNER_SHOW_CONTROLLED) sExecution.clear();
-  const char *sessionPrefix = "AUDIO:NODE:SESSION:";
+  const char *sessionPrefix = SessionRequestPrefix;
   if (!strncmp(command, sessionPrefix, strlen(sessionPrefix))) {
     uint32_t request;
     const char *arg = command + strlen(sessionPrefix);
@@ -49,7 +49,7 @@ static void onEspNowCommand(const char *command, uint32_t sequence) {
       sExecution.open(request, token);
     }
     char reply[64];
-    snprintf(reply, sizeof(reply), "AUDIO:SESSION:%08lx:%08lx",
+    snprintf(reply, sizeof(reply), "%s%08lx:%08lx", SessionReplyPrefix,
              (unsigned long)request, (unsigned long)sExecution.token);
     audioEspNowSend(reply, sequence);
     return;
@@ -84,6 +84,14 @@ static void onEspNowCommand(const char *command, uint32_t sequence) {
       char receipt[64];
       snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:RECEIVED", (unsigned long)token, (unsigned long)sequence);
       audioEspNowSend(receipt, sequence);
+      if (showduino_audio_cmd_starts_asset(cmd)) {
+        bool started = false;
+        audioCommandApply(inner, sequence, SHOWDUINO_CMD_ORIGIN_SHOW, &started);
+        snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:%s",
+                 (unsigned long)token, (unsigned long)sequence, started ? "STARTED" : "FAILED");
+        audioEspNowSend(receipt, sequence);
+        return;
+      }
       command = inner;
     } else {
       // An unsequenced safety STOP invalidates queued wrapped commands.

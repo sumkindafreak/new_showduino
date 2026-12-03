@@ -16,7 +16,7 @@ static AudioNodeStatus sSt;
 static uint32_t sSeq = 1;
 static uint32_t sExecutionRequest = 0, sExecutionToken = 0;
 static uint32_t sExecutionQueryMs = 0;
-struct AudioReceipt { uint32_t seq = 0; uint32_t sent = 0; };
+struct AudioReceipt { uint32_t seq = 0; uint32_t sent = 0; bool needsStart = false; };
 static AudioReceipt sReceipts[32];
 static void clearExecution() {
   sExecutionRequest = sExecutionToken = 0;
@@ -29,18 +29,18 @@ static void receiptFailure(uint32_t seq) {
   SD_LOGW("AUDIO", "Execution receipt missing/rejected seq=%lu", (unsigned long)seq);
   sendToDirector(String("AUDIO:EXEC:UNVERIFIED:") + String((unsigned long)seq));
 }
-static bool trackReceipt(uint32_t seq) {
+static bool trackReceipt(uint32_t seq, bool needsStart) {
   for (auto &r : sReceipts) {
-    if (!r.seq) { r.seq = seq; r.sent = millis(); return true; }
+    if (!r.seq) { r = {seq, millis(), needsStart}; return true; }
   }
   receiptFailure(seq);
   return false;
 }
-static bool takeReceipt(uint32_t seq) {
-  for (auto &r : sReceipts) {
-    if (r.seq == seq && seq) { r = AudioReceipt{}; return true; }
+static AudioReceipt *findReceipt(uint32_t seq) {
+  if (seq) {
+    for (auto &r : sReceipts) if (r.seq == seq) return &r;
   }
-  return false;
+  return nullptr;
 }
 
 static uint32_t sKeepaliveMs = 0;
@@ -284,7 +284,8 @@ void audioNodeLinkLoop() {
           do { sExecutionRequest = esp_random(); } while (!sExecutionRequest);
         }
         char request[48];
-        snprintf(request, sizeof(request), "AUDIO:NODE:SESSION:%08lx", (unsigned long)sExecutionRequest);
+        snprintf(request, sizeof(request), "%s%08lx",
+                 ShowduinoAudioExecution::SessionRequestPrefix, (unsigned long)sExecutionRequest);
         route(sSeq++, request);
         sExecutionQueryMs = millis();
       }
@@ -311,8 +312,9 @@ bool audioNodeLinkHandleReport(const char *line) {
   markRx();
   SD_LOGT("AUDIO", "node RX %s", p);
 
-  if (!strncmp(p, "AUDIO:SESSION:", 14)) {
-    const char *arg = p + 14;
+  using namespace ShowduinoAudioExecution;
+  if (!strncmp(p, SessionReplyPrefix, sizeof(SessionReplyPrefix) - 1)) {
+    const char *arg = p + sizeof(SessionReplyPrefix) - 1;
     uint32_t request, token;
     if (!emergencyLocked && strlen(arg) == 17 && arg[8] == ':' &&
         ShowduinoAudioExecution::hex8(arg, request) &&
@@ -330,12 +332,16 @@ bool audioNodeLinkHandleReport(const char *line) {
         !ShowduinoAudioExecution::hex8(arg, token) || token != sExecutionToken) return true;
     char *end = nullptr;
     const uint32_t seq = (uint32_t)strtoul(arg + 9, &end, 10);
-    if (end && *end == ':' && takeReceipt(seq)) {
-      if (!strcmp(end + 1, "RECEIVED")) {
-        SD_LOGD("AUDIO", "Execution received seq=%lu", (unsigned long)seq);
-      } else {
+    AudioReceipt *receipt = end && *end == ':' ? findReceipt(seq) : nullptr;
+    if (!receipt) return true;
+    const Outcome outcome = classifyOutcome(receipt->needsStart, end + 1);
+    if (outcome == Outcome::Confirmed || outcome == Outcome::Failed) {
+      *receipt = AudioReceipt{};
+      if (outcome == Outcome::Failed) {
         receiptFailure(seq);
         if (!strcmp(end + 1, "WRONG_SESSION")) clearExecution();
+      } else {
+        SD_LOGD("AUDIO", "Execution %s seq=%lu", end + 1, (unsigned long)seq);
       }
     }
     return true;
@@ -778,7 +784,7 @@ bool audioNodeLinkHandleCommand(const char *command, char *reply, size_t replyLe
         if (reply && replyLen) snprintf(reply, replyLen, "REJECTED:AUDIO:NODE:EXECUTION_NOT_READY");
         return true;
       }
-      if (!trackReceipt(seq)) {
+      if (!trackReceipt(seq, showduino_audio_cmd_starts_asset(cmd))) {
         if (reply && replyLen) snprintf(reply, replyLen, "REJECTED:AUDIO:NODE:EXECUTION_QUEUE_FULL");
         return true;
       }

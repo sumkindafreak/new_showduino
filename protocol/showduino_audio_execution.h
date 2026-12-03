@@ -7,6 +7,19 @@
 // Audio execution session: the P4 requests a fresh node-issued token.
 // This is accidental replay protection, not authentication.
 namespace ShowduinoAudioExecution {
+constexpr char SessionRequestPrefix[] = "AUDIO:NODE:SESSION2:";
+constexpr char SessionReplyPrefix[] = "AUDIO:SESSION2:";
+
+enum class Outcome { Pending, Confirmed, Failed, Ignore };
+
+inline Outcome classifyOutcome(bool needsStart, const char *status) {
+  if (!strcmp(status, "RECEIVED")) return needsStart ? Outcome::Pending : Outcome::Confirmed;
+  if (!strcmp(status, "STARTED")) return needsStart ? Outcome::Confirmed : Outcome::Ignore;
+  if (!strcmp(status, "FAILED") || !strcmp(status, "DUPLICATE") ||
+      !strcmp(status, "STALE") || !strcmp(status, "WRONG_SESSION")) return Outcome::Failed;
+  return Outcome::Ignore;
+}
+
 inline bool hex8(const char *p, uint32_t &value) {
   value = 0;
   for (unsigned i = 0; i < 8; ++i) {
