@@ -98,8 +98,55 @@ static void testReadinessAndShutdown() {
   expect(std::strcmp(resetReason, "PRODUCTION_UNLOAD") == 0, "unload invokes shutdown");
 }
 
+static ShowRuntimeOwner *faultOwner = nullptr;
+static ShowEngineState *faultLegacy = nullptr;
+static int faultDispatches = 0;
+static void failDuringDispatch(const char *) {
+  ++faultDispatches;
+  faultOwner->failActiveShow("SIMULATED_CUE_FAILURE", gShowduinoTestMillis, faultLegacy);
+}
+static void testActiveFailure() {
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(reply);
+  owner.setOutputHooks(cueReady, resetOutputs);
+  owner.bootToIdle();
+  audioReady = true;
+  expect(owner.handleTlBegin(false), "begin dependency failure test");
+  expect(owner.handleTlCue(0, "AUDIO:NODE:PLAY:test.wav"), "stage required audio");
+  expect(owner.handleTlCue(1000, "AUDIO:NODE:STOP"), "stage audio stop");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Fault", false), "load dependency test");
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start dependency test");
+  audioReady = false;
+  gShowduinoTestMillis += 250;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_ERROR && owner.rt.aborted &&
+         owner.timeline.state() == TimelinePlayState::Stopped, "active node loss aborts and stops timeline");
+  expect(std::strcmp(resetReason, "CUE_DELIVERY_FAILED") == 0, "node loss resets normal outputs");
+  expect(!owner.handleResume(gShowduinoTestMillis, &legacy), "fault cannot auto-resume");
+  owner.handleStop(gShowduinoTestMillis, &legacy);
+  audioReady = true;
+  expect(owner.handleTlBegin(false), "begin simultaneous cue fault test");
+  expect(owner.handleTlCue(0, "INTERNAL:TEST:first"), "first simultaneous cue");
+  expect(owner.handleTlCue(0, "INTERNAL:TEST:second"), "second simultaneous cue");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Same time", false), "load simultaneous cues");
+  faultOwner = &owner; faultLegacy = &legacy; faultDispatches = 0;
+  owner.setDispatch(failDuringDispatch);
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start simultaneous cues");
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(faultDispatches == 1 && owner.rt.state == SHOW_STATE_ERROR,
+         "abort inside dispatch prevents later due cues and FINISHED transition");
+  owner.onEmergencyStop(gShowduinoTestMillis, &legacy);
+  const int previousResets = resets;
+  expect(!owner.failActiveShow("LATE_FAILURE", gShowduinoTestMillis, &legacy) &&
+         resets == previousResets && owner.rt.state == SHOW_STATE_EMERGENCY_STOP,
+         "late delivery failure cannot override emergency latch");
+  faultOwner = nullptr; faultLegacy = nullptr;
+}
+
 int main() {
   testReadinessAndShutdown();
+  testActiveFailure();
   gShowduinoTestMillis = 0;
   ShowRuntimeOwner owner;
   ShowEngineState legacy;
