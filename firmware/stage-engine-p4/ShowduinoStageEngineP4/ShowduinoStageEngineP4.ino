@@ -680,7 +680,7 @@ static void sendProductionError(const char *operation, ProductionStoreResult res
   sendCommandReply(response);
 }
 
-static // Runtime readiness is derived from actual compiled commands, not optional
+// Runtime readiness is derived from actual compiled commands, not optional
 // hardware listed in an authoring project. Local P4 cues need no radio peer.
 static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen) {
   auto fail = [&](const char *family, const char *id = nullptr) -> bool {
@@ -781,7 +781,7 @@ static void showResetOutputs(const char *reason) {
   Serial.printf("[SHOW] Normal output reset dispatched (%s)\n", reason);
 }
 
-void handleProductionCommand(const String &command) {
+static void handleProductionCommand(const String &command) {
   const uint32_t now = millis();
 
   if (command == "PRODUCTION:LIST") {
