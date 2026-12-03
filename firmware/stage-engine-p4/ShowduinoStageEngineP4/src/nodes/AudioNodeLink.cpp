@@ -324,8 +324,12 @@ bool audioNodeLinkHandleReport(const char *line) {
     return true;
   }
   if (!strncmp(p, "AUDIO:EXEC:", 11)) {
+    const char *arg = p + 11;
+    uint32_t token;
+    if (strlen(arg) < 12 || arg[8] != ':' ||
+        !ShowduinoAudioExecution::hex8(arg, token) || token != sExecutionToken) return true;
     char *end = nullptr;
-    const uint32_t seq = (uint32_t)strtoul(p + 11, &end, 10);
+    const uint32_t seq = (uint32_t)strtoul(arg + 9, &end, 10);
     if (end && *end == ':' && takeReceipt(seq)) {
       if (!strcmp(end + 1, "RECEIVED")) {
         SD_LOGD("AUDIO", "Execution received seq=%lu", (unsigned long)seq);
