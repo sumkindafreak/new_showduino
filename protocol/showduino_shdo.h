@@ -933,6 +933,10 @@ static bool shdoCompileMosfet(const ShdoClip &clip, const ShdoDevice *device,
 
 static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
                              bool emitEndStop, ShdoCue *cues, uint16_t *count, ShdoStatus *status) {
+  if (clip.params.volume > 100) {
+    *status = SHDO_UNSUPPORTED_ACTION;
+    return false;
+  }
   if (!device) {
     *status = SHDO_MISSING_DEVICE;
     return false;
