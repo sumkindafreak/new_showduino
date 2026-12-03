@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -144,6 +145,38 @@ int main() {
              ProductionStoreResult::InvalidCueTime,
          "report descending cue time");
   expect(store.hasLoaded(), "failed load preserves loaded production metadata");
+
+  // Legacy package remains untouched while committed generations rotate.
+  const auto folder = root / "showduino" / "productions" / "system_test";
+  const std::string newManifest = manifest("system_test");
+  const char *twoCues = "{\"formatVersion\":1,\"cues\":["
+      "{\"id\":\"one\",\"timeMs\":0,\"type\":\"TEST\"},"
+      "{\"id\":\"two\",\"timeMs\":100,\"type\":\"TEST\"}]}";
+  auto persist = [&](const char *timeline) {
+    return store.persistRuntimeFiles("system_test", newManifest.c_str(), newManifest.size(),
+                                     timeline, strlen(timeline));
+  };
+  expect(persist(twoCues) == ProductionStoreResult::Ok, "commit complete replacement generation");
+  expect(store.load("system_test", &package) == ProductionStoreResult::Ok &&
+         package.timeline.cueCount == 2, "read committed generation, not legacy file");
+  store.release(&package);
+  fakeFs.failRenameTo = "/showduino/productions/system_test/.runtime";
+  expect(persist(validTimeline) == ProductionStoreResult::IoError, "failed generation commit reported");
+  expect(store.load("system_test", &package) == ProductionStoreResult::Ok &&
+         package.timeline.cueCount == 2, "failed commit preserves prior pair");
+  store.release(&package);
+  // Simulate power loss after moving the old generation but before committing.
+  std::filesystem::rename(folder / ".runtime", folder / ".previous", ec);
+  expect(!ec, "simulate interruption between renames");
+  ProductionStore rebooted;
+  expect(rebooted.begin(fakeFs), "rescan after interrupted commit");
+  expect(rebooted.load("system_test", &package) == ProductionStoreResult::Ok &&
+         package.timeline.cueCount == 2, "recover previous generation after reboot");
+  rebooted.release(&package);
+  expect(persist(validTimeline) == ProductionStoreResult::Ok, "retry after interruption");
+  expect(store.load("system_test", &package) == ProductionStoreResult::Ok &&
+         package.timeline.cueCount == 1, "new complete generation becomes visible");
+  store.release(&package);
 
   store.unload();
   expect(!store.hasLoaded(), "unload clears loaded production metadata");
