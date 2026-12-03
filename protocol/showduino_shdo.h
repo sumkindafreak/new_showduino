@@ -1093,12 +1093,13 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
   char runtimeAuthority[40] = {};
   char transport[40] = {};
   bool seenSafety = false;
-  bool autoResume = false;
-  bool requiresManualClear = true;
+  bool seenProductionCannotDisable = false;
+  bool autoResume = true;
+  bool requiresManualClear = false;
   bool productionCannotDisable = true;
-  bool stopTimeline = true;
-  char pixelOverride[24] = "all-white";
-  char policy[40] = "firmware-authoritative";
+  bool stopTimeline = false;
+  char pixelOverride[24] = {};
+  char policy[40] = {};
   ShdoManifest manifest{};
   ShdoDevice devices[SHOWDUINO_SHDO_MAX_DEVICES]{};
   uint8_t deviceCount = 0;
@@ -1211,6 +1212,7 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
         }
       }
     } else if (strcmp(key, "safety") == 0) {
+      if (seenSafety) return fail(SHDO_SAFETY_WEAKENED, "duplicate safety object");
       seenSafety = true;
       if (!r.take('{')) return fail(SHDO_SAFETY_WEAKENED, "invalid safety object");
       bool safetyDone = false;
@@ -1229,6 +1231,7 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
             if (!r.boolean(&declared)) {
               return fail(SHDO_SAFETY_WEAKENED, "invalid productionCannotDisable");
             }
+            seenProductionCannotDisable = true;
             if (!declared) productionCannotDisable = false;
           } else if (strcmp(skey, "emergency") == 0) {
             if (!r.take('{')) return fail(SHDO_SAFETY_WEAKENED, "invalid emergency object");
@@ -1263,7 +1266,8 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
                   if (!r.boolean(&declared)) {
                     return fail(SHDO_SAFETY_WEAKENED, "invalid productionCannotDisable");
                   }
-                  if (!declared) productionCannotDisable = false;
+                  seenProductionCannotDisable = true;
+            if (!declared) productionCannotDisable = false;
                 } else if (!r.skipValue()) {
                   return fail(SHDO_INVALID_JSON, "invalid emergency field");
                 }
@@ -1345,7 +1349,9 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
                   "transport must be the dedicated Communications S3");
     }
   }
-  if (seenSafety) {
+  if (!seenSafety || !seenProductionCannotDisable)
+    return fail(SHDO_SAFETY_WEAKENED, "explicit safety policy is required");
+  {
     if (autoResume || !requiresManualClear || !productionCannotDisable ||
         !stopTimeline || strcmp(pixelOverride, "all-white") != 0 ||
         strcmp(policy, "firmware-authoritative") != 0) {
