@@ -641,5 +641,36 @@ int main() {
     }
   }
 
+
+  // AUD-C03: explicit OFF must win over duty, mode and duration, in either
+  // canonical action.params or the supported legacy clip-level params form.
+  for (const char *mode : {"hold", "pulse", "fade"}) {
+    for (bool actionParams : {false, true}) {
+      for (const char *state : {"false", "true", "null"}) {
+        const std::string params = std::string(R"({"out":"out1","mode":")") + mode
+            + R"(","duty":100,"pulseMs":500,"fadeInMs":100,"fadeOutMs":100,"safeOff":true)"
+            + (std::strcmp(state, "null") == 0 ? "" : std::string(",\"state\":") + state) + "}";
+        const std::string member = actionParams
+            ? std::string(R"("action":{"type":"mosfet","params":)") + params + "}"
+            : std::string(R"("params":)") + params;
+        const std::string doc = std::string(R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"mosfet_off","name":"MOSFET off"},"devices":[{"id":"smoke","type":"mosfet","binding":{"route":"mosfet-node","nodeId":"MOSFET-01"}}],"clips":[{"id":"off","type":"mosfet","targetDeviceId":"smoke","startMs":123,"durationMs":1000,)") + member + "}]}";
+        ShdoManifest m{}; ShdoCue c[8]{}; uint16_t n = 0;
+        const auto status = shdoCompile(doc.c_str(), doc.size(), &m, c, 8, &n, err, sizeof(err));
+        expect(status == SHDO_OK, "MOSFET state fixture compiles");
+        if (std::strcmp(state, "false") == 0) {
+          expect(n == 1 && c[0].timeMs == 123 &&
+                 std::strcmp(c[0].command, "MOSFET:NODE:MOSFET-01:OUT:1:OFF") == 0,
+                 "explicit state:false emits exactly one immediate OFF");
+        } else {
+          const std::string expected = std::string("MOSFET:NODE:MOSFET-01:OUT:1:") +
+              (std::strcmp(mode, "hold") == 0 ? "LEVEL:100" :
+               std::strcmp(mode, "pulse") == 0 ? "PULSE:100:500" : "FADE:100:100");
+          expect(n > 0 && c[0].timeMs == 123 && expected == c[0].command,
+                 "state:true or omitted preserves existing active cue semantics");
+        }
+      }
+    }
+  }
+
   return failures ? 1 : 0;
 }
