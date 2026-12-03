@@ -51,6 +51,7 @@
 #include "../../../protocol/showduino_log.h"
 #include "../../../protocol/showduino_deploy.h"
 #include "src/ProductionDeploy.h"
+#include "../../../protocol/showduino_timeline_transfer.h"
 
 // -----------------------------
 // Serial configuration
@@ -78,6 +79,8 @@ enum class CommandSource : uint8_t {
 };
 
 static void notifyPendingClearSuperseded();
+static bool handleIndexedTimeline(const String &command, uint32_t now);
+static void cancelIndexedTimeline();
 static bool showCueNodeReady(const char *command, char *reason, size_t reasonLen);
 static void showResetOutputs(const char *reason);
 
@@ -86,6 +89,7 @@ static void showResetOutputs(const char *reason);
 // -----------------------------
 ShowEngineState gEngine;
 ShowRuntimeOwner gRuntime;
+static ShowduinoTimelineTransfer::Session sIndexedTimeline;
 ProductionStore gProductionStore;
 static bool sProductionStoreReady = false;
 static uint32_t sProductionStoreRetryMs = 0;
@@ -901,8 +905,83 @@ static void handleProductionCommand(const String &command) {
   sendCommandReply("PRODUCTION:ERROR:UNKNOWN_COMMAND");
 }
 
+// Only the P4 may acknowledge a staged cue. A duplicate never appends again.
+static void cancelIndexedTimeline() {
+  if (sIndexedTimeline.active) gRuntime.abortTimelineLoad();
+  sIndexedTimeline.cancel();
+}
+
+static bool handleIndexedTimeline(const String &command, uint32_t now) {
+  using namespace ShowduinoTimelineTransfer;
+  if (!(command.startsWith("SHOW:TL:B:") || command.startsWith("SHOW:TL:I:") ||
+        command.startsWith("SHOW:TL:E:") || command.startsWith("SHOW:TL:A:"))) return false;
+  Packet p;
+  if (!parse(command.c_str(), p)) {
+    sendCommandReply("ERR:SHOW:TL:INDEXED_FRAME"); return true;
+  }
+  if (sIndexedTimeline.expired(now)) cancelIndexedTimeline();
+  auto &session = sIndexedTimeline;
+  if (p.kind == 'A') {
+    if (session.active && p.session == session.id) cancelIndexedTimeline();
+    return true;
+  }
+  if (emergencyLocked || gMaintenanceMode) {
+    cancelIndexedTimeline();
+    sendCommandReply("REJECTED:SHOW:TIMELINE_LOCKED"); return true;
+  }
+  char reply[64];
+  if (p.kind == 'B') {
+    if (session.sameBegin(p) && session.received == 0) {
+      session.touched = now;
+    } else if (session.active || p.session == session.id || !gRuntime.handleTlBegin(false)) {
+      sendCommandReply("REJECTED:SHOW:TIMELINE_BUSY"); return true;
+    } else {
+      session.open(p, now);
+    }
+    ack(reply, sizeof(reply), 'B', session.id, 0, session.hash);
+  } else if (p.kind == 'I') {
+    if (session.next(p)) {
+      if (!gRuntime.handleTlCue(p.time, p.text)) {
+        cancelIndexedTimeline();
+        sendCommandReply("ERR:SHOW:TL:INDEXED_CUE"); return true;
+      }
+      session.accept(p, now);
+    } else if (session.duplicate(p)) {
+      session.touched = now;
+    } else {
+      sendCommandReply("ERR:SHOW:TL:INDEXED_SEQUENCE"); return true;
+    }
+    ack(reply, sizeof(reply), 'I', session.id, session.received, session.hash);
+  } else if (p.kind == 'E') {
+    if (!(session.committed && p.session == session.id && p.value == session.hash)) {
+      if (!session.complete(p)) {
+        sendCommandReply("ERR:SHOW:TL:INDEXED_INTEGRITY"); return true;
+      }
+      if (!gRuntime.handleTlEnd(now, &gEngine, session.name, false)) {
+        cancelIndexedTimeline();
+        sendCommandReply("ERR:SHOW:TL:INDEXED_COMMIT"); return true;
+      }
+      session.finish();
+      gProductionStore.unload();
+      stageAudioPlay(SystemSound::Complete);
+    }
+    ack(reply, sizeof(reply), 'E', session.id, session.received, session.hash);
+  } else return true;
+  sendCommandReply(reply);
+  return true;
+}
+
 void handleShowCommand(const String &command) {
   const uint32_t now = millis();
+
+  if (handleIndexedTimeline(command, now)) return;
+  // A legacy upload cannot interleave with a verified indexed transaction.
+  if (sIndexedTimeline.active && (command.startsWith("SHOW:TL:") ||
+      command.startsWith("SHOW:LOAD:") || command.startsWith("SHOW:RUN:"))) {
+    sendCommandReply("REJECTED:SHOW:TIMELINE_BUSY"); return;
+  }
+  if (command == "SHOW:TL:BEGIN" || command.startsWith("SHOW:LOAD:") || command.startsWith("SHOW:RUN:"))
+    sIndexedTimeline.committed = false;
 
   if (command == "SHOW:STATE?") {
     if (sCmdSource == CommandSource::Comms) {
@@ -979,6 +1058,7 @@ void handleShowCommand(const String &command) {
   }
 
   if (command == "SHOW:STOP" || command == "STOP:ALL") {
+    if (sIndexedTimeline.active) cancelIndexedTimeline();
     bool stopped = gRuntime.handleStop(now, &gEngine);
     if (stopped) {
       SD_LOGI("P4", "Show STOP");
@@ -1295,6 +1375,10 @@ static void dispatchCommand(const String &command) {
   }
 
   if (command.startsWith("PRODUCTION:")) {
+    if (command.startsWith("PRODUCTION:LOAD:") || command == "PRODUCTION:UNLOAD") {
+      if (sIndexedTimeline.active) { sendCommandReply("REJECTED:SHOW:TIMELINE_BUSY"); return; }
+      sIndexedTimeline.committed = false;
+    }
     handleProductionCommand(command);
     return;
   }
@@ -1879,6 +1963,8 @@ void loop() {
   mosfetNodeLinkLoop();
   stageTimeLoop(millis(), sendToDirectorC);
   showNetworkLoop();
+  if (sIndexedTimeline.expired(millis()) || (sIndexedTimeline.active && (emergencyLocked || gMaintenanceMode)))
+    cancelIndexedTimeline();
   gRuntime.service(millis(), &gEngine);
   showPixelsService();
 
