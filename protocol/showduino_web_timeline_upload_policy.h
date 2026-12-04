@@ -14,11 +14,19 @@
  *   SHOW:TL:BEGIN
  *   SHOW:TL:C:<timeMs>:PIXEL:...
  *   SHOW:TL:C:<timeMs>:AUDIO:NODE:...
+ *   SHOW:TL:C:<timeMs>:MOSFET:NODE:...
+ *   SHOW:TL:C:<timeMs>:ESTOP:NODE:PIXEL:...
+ *   SHOW:TL:C:<timeMs>:LAMP:NODE:...
+ *   SHOW:TL:C:<timeMs>:INTERNAL:LOG:...
+ *   SHOW:TL:C:<timeMs>:INTERNAL:TEST:...
  *   SHOW:TL:END
  *
- * The P4 still applies its normal detailed PIXEL/AUDIO:NODE validation and its
- * emergency/runtime gates. No emergency, SHOW, production, network, storage,
- * system-audio, Relay, DMX or arbitrary command may be nested in this envelope.
+ * The families above mirror Studio's uploadEnvelopeAllowed()
+ * (js/studio-deploy.js UPLOAD_PAYLOAD_FAMILIES, AUD-H13). The P4 still
+ * applies its normal detailed per-family validation (webCommandAllowed)
+ * and its emergency/runtime gates. No emergency, SHOW, production,
+ * network, storage, system-audio, Relay, DMX or arbitrary command may be
+ * nested in this envelope.
  */
 namespace ShowduinoWebTimelineUploadPolicy {
 
@@ -34,8 +42,17 @@ inline bool isDigits(const char *text, size_t len) {
 
 inline bool payloadFamilyAllowed(const char *payload) {
   if (!payload || !payload[0]) return false;
+  // Family prefixes must match Studio's UPLOAD_PAYLOAD_FAMILIES exactly.
+  // ESTOP pixel cues carry no node id in the compiled form
+  // ("ESTOP:NODE:PIXEL:..."), so the full literal prefix is required:
+  // a bare "ESTOP:NODE:" prefix would also admit node control traffic.
   return strncmp(payload, "PIXEL:", 6) == 0 ||
-         strncmp(payload, "AUDIO:NODE:", 11) == 0;
+         strncmp(payload, "AUDIO:NODE:", 11) == 0 ||
+         strncmp(payload, "MOSFET:NODE:", 12) == 0 ||
+         strncmp(payload, "ESTOP:NODE:PIXEL:", 17) == 0 ||
+         strncmp(payload, "LAMP:NODE:", 10) == 0 ||
+         strncmp(payload, "INTERNAL:LOG:", 13) == 0 ||
+         strncmp(payload, "INTERNAL:TEST:", 14) == 0;
 }
 
 inline bool cueEnvelopeAllowed(const char *command,
