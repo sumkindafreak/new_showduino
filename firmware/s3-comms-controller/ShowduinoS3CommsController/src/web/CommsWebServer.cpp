@@ -250,7 +250,7 @@ static void handleStudioTimelineUpload() {
   if (!ShowduinoWebTimelineUploadPolicy::envelopeAllowed(cmd.c_str())) {
     sendJson(403,
              "{\"ok\":false,\"error\":\"timeline_envelope_not_allowed\","
-             "\"note\":\"Only BEGIN/END and PIXEL/AUDIO:NODE timeline cues are accepted\"}\n");
+             "\"note\":\"Only BEGIN/END and PIXEL/AUDIO:NODE/MOSFET:NODE/ESTOP:NODE:PIXEL/LAMP:NODE/INTERNAL:LOG/TEST timeline cues are accepted\"}\n");
     return;
   }
 
