@@ -115,6 +115,10 @@ uint32_t rxCount = 0;
 uint8_t gNodesOnline = 0;
 static char expectedTimelineAck[64] = {};
 static bool timelineAckSeen = false;
+// AUD-H18: a P4 ERR/REJECTED reply seen while a frame ACK is expected.
+// The frame is refused deterministically, so there is no point retrying it.
+static bool timelineErrorSeen = false;
+static char timelineErrorLine[96] = {};
 static bool sendIndexedTimelineFrame(const char *frame, const char *expected);
 static char verifiedTimelineId[64] = {};
 static char verifiedTimelineName[64] = {};
@@ -740,9 +744,26 @@ void handleStageLine(String line) {
     return;
   }
 
-  if (line.startsWith("ACK:SHOW:TL:") && expectedTimelineAck[0] && line == expectedTimelineAck) {
-    timelineAckSeen = true;
-    return;
+  // AUD-C01(a) / AUD-H18: while a timeline frame ACK is expected, classify
+  // every reply against it. Only an exact ACK proves delivery; a stale
+  // ACK (wrong session/count/hash) is logged, not silently ignored; a
+  // P4 ERR/REJECTED aborts the frame at once instead of burning three
+  // 1 s waits on a frame the P4 will refuse again.
+  if (expectedTimelineAck[0]) {
+    switch (ShowduinoTimelineTransfer::classifyFrameReply(expectedTimelineAck, line.c_str())) {
+      case ShowduinoTimelineTransfer::FrameReply::Ack:
+        timelineAckSeen = true;
+        return;
+      case ShowduinoTimelineTransfer::FrameReply::Mismatch:
+        ui.appendLog("Stale timeline ACK ignored: " + line);
+        return;
+      case ShowduinoTimelineTransfer::FrameReply::Error:
+        timelineErrorSeen = true;
+        snprintf(timelineErrorLine, sizeof(timelineErrorLine), "%s", line.c_str());
+        return;
+      case ShowduinoTimelineTransfer::FrameReply::Other:
+        break;
+    }
   }
 
   int relayCh = 0;
@@ -932,17 +953,26 @@ void serviceTimeline() {
 
 // Bounded stop-and-wait. Only an exact P4 application ACK counts as delivery.
 // Retries are safe here because the receiver deduplicates staged cues.
+// AUD-H18: a failed send skips its 1 s wait (no reply can arrive), and a
+// P4 ERR/REJECTED aborts the frame immediately with the reason logged.
 static bool sendIndexedTimelineFrame(const char *frame, const char *expected) {
   snprintf(expectedTimelineAck, sizeof(expectedTimelineAck), "%s", expected);
   timelineAckSeen = false;
+  timelineErrorSeen = false;
+  timelineErrorLine[0] = '\0';
   for (unsigned attempt = 0; attempt < 3 && !emergencyLocked && linkState == LINK_READY; ++attempt) {
-    sendToStage(frame);
+    if (!sendToStage(frame)) continue;
     const uint32_t started = millis();
-    while (!timelineAckSeen && !emergencyLocked && linkState == LINK_READY &&
+    while (!timelineAckSeen && !timelineErrorSeen && !emergencyLocked && linkState == LINK_READY &&
            millis() - started < 1000UL) {
       readEspNowReplies();
       readStageSerial();
       delay(2);
+    }
+    if (timelineErrorSeen) {
+      ui.appendLog(String("Stage rejected timeline frame: ") + timelineErrorLine);
+      expectedTimelineAck[0] = '\0';
+      return false;
     }
     if (timelineAckSeen && !emergencyLocked && linkState == LINK_READY) {
       expectedTimelineAck[0] = '\0';
