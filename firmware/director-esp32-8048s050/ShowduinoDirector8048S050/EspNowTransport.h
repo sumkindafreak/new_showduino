@@ -118,29 +118,46 @@ public:
     lastCommand = command;
     lastSequence = packet.sequence;
 
-    portENTER_CRITICAL(&rxMux);
-    pendingSends++;
-    sendBusy = true;
-    portEXIT_CRITICAL(&rxMux);
-    lastCallbackOk = false;
-    callbackSeen = false;
-
-    esp_err_t result = esp_now_send(stageBridgeMac, (uint8_t *)&packet, sizeof(packet));
-    if (result != ESP_OK) {
+    // AUD-C01(a): bounded retry of the link-layer send. esp_now_send
+    // failing means the peer almost certainly never saw the packet, so
+    // retrying the same packet (same sequence number) is safe. A
+    // callback failure after ESP_OK is NOT retried here: the packet may
+    // already have arrived, and a duplicate live cue has no dedup on
+    // the P4 (it discards desk-packet sequence), so the failure is
+    // reported and the caller decides. Callers that can dedup (the
+    // indexed timeline transfer) retry at their own level.
+    lastSendOk = false;
+    for (uint8_t attempt = 0; attempt < 3; ++attempt) {
+      if (attempt) sendRetries++;
       portENTER_CRITICAL(&rxMux);
-      if (pendingSends) pendingSends--;
-      sendBusy = pendingSends != 0;
+      pendingSends++;
+      sendBusy = true;
       portEXIT_CRITICAL(&rxMux);
-      lastSendOk = false;
-      return false;
-    }
+      lastCallbackOk = false;
+      callbackSeen = false;
 
-    // Safety clearance uses P4 application acknowledgement, never this callback.
-    if (safety) { lastSendOk = true; return true; }
-    waitFrom = millis();
-    while (sendBusy && (uint32_t)(millis() - waitFrom) < 250UL) delay(1);
-    lastSendOk = !sendBusy && callbackSeen && lastCallbackOk;
-    return lastSendOk;
+      esp_err_t result = esp_now_send(stageBridgeMac, (uint8_t *)&packet, sizeof(packet));
+      if (result != ESP_OK) {
+        portENTER_CRITICAL(&rxMux);
+        if (pendingSends) pendingSends--;
+        sendBusy = pendingSends != 0;
+        portEXIT_CRITICAL(&rxMux);
+        continue;
+      }
+
+      // Safety clearance uses P4 application acknowledgement, never this callback.
+      if (safety) { lastSendOk = true; return true; }
+      waitFrom = millis();
+      while (sendBusy && (uint32_t)(millis() - waitFrom) < 250UL) delay(1);
+      if (!sendBusy && callbackSeen && lastCallbackOk) {
+        lastSendOk = true;
+        return true;
+      }
+      sendCallbackFailures++;
+      break;
+    }
+    lastSendOk = false;
+    return false;
   }
 
   bool popReply(String &outLine) {
@@ -160,12 +177,20 @@ public:
 
   bool isOnline() const { return online; }
   bool wasLastSendOk() const { return lastSendOk; }
+  // AUD-C01(a): link-layer retry / callback-failure counters for the
+  // operator log. A rising retry count with a stable callback count
+  // points at a full SDK queue; rising callback failures point at the
+  // radio path to the P4.
+  uint32_t sendRetryCount() const { return sendRetries; }
+  uint32_t sendCallbackFailureCount() const { return sendCallbackFailures; }
 
 private:
   static const uint8_t RX_QUEUE_DEPTH = 32;
 
   bool online = false;
   bool lastSendOk = false;
+  uint32_t sendRetries = 0;
+  uint32_t sendCallbackFailures = 0;
   uint16_t nextSequence = 1;
   uint16_t lastSequence = 0;
   String lastCommand;
