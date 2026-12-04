@@ -65,17 +65,44 @@ int main(){
   assert(story.handleTlEnd(gShowduinoTestMillis,&state,"Time machine",false));
   story.onEmergencyStop(gShowduinoTestMillis,&state);assert(!story.canStartScene(point,&state,story.sceneFingerprint(),story.rt.revision));
   firedCommands.clear();story.onEmergencyCleared(gShowduinoTestMillis,&state);assert(firedCommands.empty());
-  assert(story.handleStartScene(point,gShowduinoTestMillis,&state,story.sceneFingerprint(),story.rt.revision));assert(firedCommands.empty());
+  assert(story.handleStartScene(point,gShowduinoTestMillis,&state,story.sceneFingerprint(),story.rt.revision));
+  // AUD-H24: a scene start replays latched state from before the point
+  // (pixel/lamp/ambience cues, MOSFET levels, audio volume) so the scene
+  // opens with its outputs in place. Foreground audio, pulses and log
+  // markers never replay.
+  const size_t replayed = firedCommands.size();
+  if (point == 0) assert(replayed == 0);
+  for (size_t i = 0; i < replayed; ++i) {
+    const std::string &cmd = firedCommands[i];
+    bool matches = false;
+    for (unsigned j = 0; j < count && commands[j].timeMs < point; ++j) {
+      if (cmd == commands[j].command) { matches = true; break; }
+      // A MOSFET FADE replays as its target LEVEL.
+      const std::string orig = commands[j].command;
+      const size_t fade = orig.find(":FADE:");
+      if (fade != std::string::npos) {
+        const size_t dutyEnd = orig.find(':', fade + 6);
+        const std::string level = orig.substr(0, fade) + ":LEVEL:" +
+            orig.substr(fade + 6, dutyEnd == std::string::npos ? std::string::npos
+                                                               : dutyEnd - (fade + 6));
+        if (cmd == level) { matches = true; break; }
+      }
+    }
+    assert(matches);
+  }
   story.service(gShowduinoTestMillis,&state);
   unsigned expectedCommands=0;
   for(unsigned i=0;i<count;++i)if(commands[i].timeMs==point){
-   assert(expectedCommands<firedCommands.size()&&firedCommands[expectedCommands]==commands[i].command);++expectedCommands;
+   assert(replayed + expectedCommands < firedCommands.size() &&
+          firedCommands[replayed + expectedCommands]==commands[i].command);
+   ++expectedCommands;
   }
-  assert(expectedCommands==firedCommands.size());
-  // Checkpoint selection is not held-state reconstruction. Exactly the authored
-  // cues at that point may fire; earlier cues never replay.
+  assert(expectedCommands == firedCommands.size() - replayed);
+  // AUD-H24: a checkpoint replays latched state from earlier cues, then
+  // fires exactly the authored cues at that point. Foreground audio and
+  // transient pulses are never replayed.
   assert(expectedCommands > 0 && story.rt.elapsedMs==point);
   story.timeline.ClearTimeline();
  }
- puts("Scene recovery: emergency, explicit start, checkpoint validation, no past cue replay and clock tests passed");
+ puts("Scene recovery: emergency, explicit start, checkpoint validation, latched-state replay and clock tests passed");
 }

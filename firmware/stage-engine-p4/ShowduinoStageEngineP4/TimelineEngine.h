@@ -190,6 +190,14 @@ public:
 
   void setDispatch(TimelineDispatchFn fn) { dispatchFn = fn; }
 
+  // Dispatch one command immediately, outside cue order. Used by
+  // ShowRuntimeOwner scene-state reconstruction (AUD-H24): latched-state cues
+  // from before a STARTAT point are re-sent verbatim (or rewritten by the
+  // caller) so the scene starts with its latched outputs in place.
+  void dispatchNow(const char *command) {
+    if (dispatchFn && command && command[0]) dispatchFn(command);
+  }
+
   void setShowName(const char *name) {
     strncpy(showName, name ? name : "", sizeof(showName) - 1);
     showName[sizeof(showName) - 1] = '\0';

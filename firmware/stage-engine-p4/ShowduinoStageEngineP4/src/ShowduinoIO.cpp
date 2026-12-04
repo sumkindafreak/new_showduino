@@ -37,6 +37,11 @@ IOChannel sLines[kLineCount];
 ShowduinoIOSendFn sSend = nullptr;
 bool sEmergency = false;
 bool sBegun = false;
+// AUD-H24: show-clock freeze for P4-local IO pulses. While paused, pulse
+// expiry is suspended; on resume pulseUntilMs shifts by the paused time so
+// a pulse continues from the frozen point instead of ending mid-pause.
+bool sShowPaused = false;
+uint32_t sPausedSinceMs = 0;
 
 const char *modeName(ShowduinoIOMode mode) {
   switch (mode) {
@@ -520,7 +525,7 @@ void showduinoIOService() {
     }
 
     if (ch.mode == ShowduinoIOMode::Output &&
-        ch.pulseActive &&
+        ch.pulseActive && !sShowPaused &&
         (int32_t)(now - ch.pulseUntilMs) >= 0) {
       ch.pulseActive = false;
       ch.pulseUntilMs = 0;
@@ -529,6 +534,22 @@ void showduinoIOService() {
       Serial.printf("[IO] line=%u pulse complete -> INACTIVE\n", (unsigned)ch.line);
       emitLineState(ch);
     }
+  }
+}
+
+void showduinoIOPause(uint32_t nowMs) {
+  if (sShowPaused) return;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+}
+
+void showduinoIOResume(uint32_t nowMs) {
+  if (!sShowPaused) return;
+  const uint32_t pausedMs = nowMs - sPausedSinceMs;
+  sShowPaused = false;
+  if (pausedMs == 0) return;
+  for (uint8_t i = 0; i < kLineCount; ++i) {
+    if (sLines[i].pulseActive) sLines[i].pulseUntilMs += pausedMs;
   }
 }
 
@@ -548,6 +569,7 @@ void showduinoIOOnEmergency(bool active) {
 }
 
 void showduinoIOAllOff(const char *reason) {
+  sShowPaused = false;  // AUD-H24: all-off discards any frozen pulse too.
   for (uint8_t i = 0; i < kLineCount; ++i) {
     IOChannel &ch = sLines[i];
     if (ch.mode != ShowduinoIOMode::Output) continue;

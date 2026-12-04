@@ -18,6 +18,10 @@ static uint32_t sLastFrameMs = 0;
 static uint32_t sLastEmergencyRefreshMs = 0;
 static uint8_t sGlobalBrightness = SHOWDUINO_SHOW_PIXEL_BRIGHTNESS;
 static uint16_t sConfiguredCount = SHOWDUINO_PIXEL_DEFAULT_COUNT;
+// AUD-H24: show-clock freeze. While sShowPaused, showPixelsService() holds
+// the last frame; on resume the segment clocks shift by the paused time.
+static bool sShowPaused = false;
+static uint32_t sPausedSinceMs = 0;
 static uint16_t sCount = 0;
 static ShowduinoPixelSegmentState sSegments[SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS];
 static uint8_t *sFrame = nullptr; /* RGB triplets */
@@ -498,6 +502,7 @@ void showPixelsApplyPersisted() {
 
 void showPixelsBlackout() {
   sTestActive = false;
+  sShowPaused = false;  // AUD-H24: a blackout discards the frozen frame too.
   for (uint8_t i = 0; i < SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS; ++i) {
     sSegments[i].active = false;
     sSegments[i].effect = ShowduinoPixelFx::Off;
@@ -540,6 +545,9 @@ void showPixelsService() {
     return;
   }
 
+  // AUD-H24: paused means frozen — hold the last frame, advance nothing.
+  if (sShowPaused) return;
+
   if ((now - sLastFrameMs) < SHOWDUINO_SHOW_PIXEL_FRAME_MS) return;
   sLastFrameMs = now;
 
@@ -552,6 +560,28 @@ void showPixelsService() {
   clearFrame();
   for (uint8_t i = 0; i < SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS; ++i) renderSegment(sSegments[i], now);
   writeFrame();
+}
+
+void showPixelsOnShowPaused(uint32_t nowMs) {
+  if (sShowPaused) return;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+}
+
+void showPixelsOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return;
+  const uint32_t pausedMs = nowMs - sPausedSinceMs;
+  sShowPaused = false;
+  if (pausedMs == 0) return;
+  // Shift every effect clock forward by the paused duration so effects
+  // resume from the frozen point instead of jumping ahead by pausedMs.
+  for (uint8_t i = 0; i < SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS; ++i) {
+    ShowduinoPixelSegmentState &seg = sSegments[i];
+    if (!seg.configured) continue;
+    seg.startedMs += pausedMs;
+    if (seg.lastStepMs != 0) seg.lastStepMs += pausedMs;
+  }
+  if (sTestActive) sTestStartedMs += pausedMs;
 }
 
 bool showPixelsReady() { return sReady; }

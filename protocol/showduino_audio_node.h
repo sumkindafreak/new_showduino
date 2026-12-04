@@ -325,13 +325,16 @@ static inline int showduino_audio_parse_u32(const char *p, int maxDigits, int *o
   return 1;
 }
 
-static inline void showduino_audio_strip_opts(char *arg, int *fadeMs, int *priOut) {
+static inline int showduino_audio_strip_opts(char *arg, int *fadeMs, int *priOut,
+                                             int *volumeOut) {
   char *fade;
   char *pri;
+  char *vol;
   char *cut;
-  if (!arg) return;
+  if (!arg) return 1;
   fade = strstr(arg, ":FADE=");
   pri = strstr(arg, ":PRI=");
+  vol = strstr(arg, ":VOL=");
   if (fade && fadeMs) {
     int ms = 0;
     if (showduino_audio_parse_u32(fade + 6, 5, &ms) &&
@@ -345,10 +348,20 @@ static inline void showduino_audio_strip_opts(char *arg, int *fadeMs, int *priOu
     else if (strncmp(v, "DIALOGUE", 8) == 0) *priOut = SHOWDUINO_AUDIO_PRI_DIALOGUE;
     else if (strncmp(v, "AMBIENCE", 8) == 0) *priOut = SHOWDUINO_AUDIO_PRI_AMBIENCE;
   }
+  if (vol && volumeOut) {
+    // AUD-H19: atomic PLAY volume. Unlike FADE/PRI (lenient for backwards
+    // compatibility), a malformed :VOL= fails the command: silently playing
+    // at the previous volume is the failure this option exists to prevent.
+    int v = 0;
+    if (!showduino_audio_parse_u32(vol + 5, 3, &v) || v < 0 || v > 100) return 0;
+    *volumeOut = v;
+  }
   cut = NULL;
-  if (fade && (!pri || fade < pri)) cut = fade;
-  else if (pri) cut = pri;
+  if (fade && (!pri || fade < pri) && (!vol || fade < vol)) cut = fade;
+  else if (pri && (!vol || pri < vol)) cut = pri;
+  else if (vol) cut = vol;
   if (cut) *cut = '\0';
+  return 1;
 }
 
 static inline ShowduinoAudioPriority showduino_audio_priority_from_path(const char *rel) {
@@ -440,6 +453,23 @@ static inline ShowduinoAudioCmd showduino_audio_parse_command_ex(const char *cmd
     }
     return SHOWDUINO_AUDIO_CMD_STOP;
   }
+  if (showduino_audio_starts(cmd, "AUDIO:NODE:STOP:")) {
+    // AUD-H06: per-clip STOP. The tag is the clip's asset file, in the
+    // same relative form used by PLAY (e.g. "effects/door.wav"). Valid
+    // asset names contain only [A-Za-z0-9_.\-/] (showduino_audio_path_check),
+    // so ':' cannot appear inside a tag and the parse is unambiguous.
+    // A file literally starting with "FADE=" is claimed by the branch
+    // above; no such asset name is reachable through Studio authoring.
+    const char *p = cmd + 16;
+    if (!*p) return SHOWDUINO_AUDIO_CMD_STOP;  // "AUDIO:NODE:STOP:" == bare STOP
+    if (strchr(p, ':')) return SHOWDUINO_AUDIO_CMD_NONE;
+    if (arg && argLen) {
+      const size_t n = strlen(p);
+      if (n + 1 >= argLen) return SHOWDUINO_AUDIO_CMD_NONE;
+      memcpy(arg, p, n + 1);
+    }
+    return SHOWDUINO_AUDIO_CMD_STOP;
+  }
   if (strcmp(cmd, "AUDIO:NODE:PAUSE") == 0) return SHOWDUINO_AUDIO_CMD_PAUSE;
   if (strcmp(cmd, "AUDIO:NODE:RESUME") == 0) return SHOWDUINO_AUDIO_CMD_RESUME;
   if (strcmp(cmd, "AUDIO:NODE:STATUS") == 0 || strcmp(cmd, "AUDIO:STATUS") == 0) {
@@ -493,7 +523,9 @@ static inline ShowduinoAudioCmd showduino_audio_parse_command_ex(const char *cmd
       size_t n = strlen(p);
       if (n + 1 >= argLen) return SHOWDUINO_AUDIO_CMD_NONE;
       memcpy(arg, p, n + 1);
-      showduino_audio_strip_opts(arg, fadeMsOut, priOut);
+      if (!showduino_audio_strip_opts(arg, fadeMsOut, priOut, volumeOut)) {
+        return SHOWDUINO_AUDIO_CMD_NONE;
+      }
     }
     return SHOWDUINO_AUDIO_CMD_PLAY;
   }
@@ -503,7 +535,9 @@ static inline ShowduinoAudioCmd showduino_audio_parse_command_ex(const char *cmd
       size_t n = strlen(p);
       if (n + 1 >= argLen) return SHOWDUINO_AUDIO_CMD_NONE;
       memcpy(arg, p, n + 1);
-      showduino_audio_strip_opts(arg, fadeMsOut, priOut);
+      if (!showduino_audio_strip_opts(arg, fadeMsOut, priOut, volumeOut)) {
+        return SHOWDUINO_AUDIO_CMD_NONE;
+      }
     }
     return SHOWDUINO_AUDIO_CMD_PLAY;
   }
@@ -514,7 +548,9 @@ static inline ShowduinoAudioCmd showduino_audio_parse_command_ex(const char *cmd
       size_t n = strlen(p);
       if (n + 1 >= argLen) return SHOWDUINO_AUDIO_CMD_NONE;
       memcpy(arg, p, n + 1);
-      showduino_audio_strip_opts(arg, fadeMsOut, priOut);
+      if (!showduino_audio_strip_opts(arg, fadeMsOut, priOut, volumeOut)) {
+        return SHOWDUINO_AUDIO_CMD_NONE;
+      }
     }
     return SHOWDUINO_AUDIO_CMD_LOOP;
   }
@@ -545,6 +581,30 @@ static inline ShowduinoAudioCmd showduino_audio_parse_command(const char *cmd,
                                                              size_t argLen,
                                                              int *volumeOut) {
   return showduino_audio_parse_command_ex(cmd, arg, argLen, volumeOut, NULL, NULL);
+}
+
+// AUD-H02: extract the asset file from a compiled timeline cue so the P4
+// can check it against the Audio Node inventory at load/start time.
+// Accepts AUDIO:NODE:PLAY:/LOOP: (and the short AUDIO:PLAY:/LOOP: forms)
+// with trailing :VOL=/:FADE=/:PRI= options; returns nullptr when the
+// command is not an asset start, the file is empty, or it does not fit.
+// STOP cues are not asset starts - stopping a missing file is a no-op.
+static inline const char *showduino_audio_timeline_file(const char *command,
+                                                        char *out, size_t outLen) {
+  const char *p = NULL;
+  size_t n = 0;
+  if (!command || !out || !outLen) return NULL;
+  if (showduino_audio_starts(command, "AUDIO:NODE:PLAY:")) p = command + 16;
+  else if (showduino_audio_starts(command, "AUDIO:NODE:LOOP:")) p = command + 16;
+  else if (showduino_audio_starts(command, "AUDIO:PLAY:")) p = command + 11;
+  else if (showduino_audio_starts(command, "AUDIO:LOOP:")) p = command + 11;
+  else return NULL;
+  if (*p == ':') p++;  /* tolerate the double-colon form the parser accepts */
+  while (p[n] && p[n] != ':') n++;
+  if (!n || n >= outLen) return NULL;
+  memcpy(out, p, n);
+  out[n] = '\0';
+  return out;
 }
 
 static inline ShowduinoAudioFail showduino_audio_can_accept(ShowduinoAudioNodeState st,

@@ -78,4 +78,22 @@ int main() {
   session.cancel();
   assert(owner.timeline.cueTotal() == count); // failed transfer never replaces old show
   puts("PASS: indexed transfer: 336 unique cues, ten duplicates, integrity, frame bounds, wrong session, timeout and atomic staging");
+
+  // AUD-C01(a) / AUD-H18: frame-reply classification for the Director wait.
+  ack(expected, sizeof(expected), 'I', id, 7, 0xdeadbeef);
+  assert(classifyFrameReply(expected, expected) == FrameReply::Ack);
+  ack(reply, sizeof(reply), 'I', id, 6, 0xdeadbeef);
+  assert(classifyFrameReply(expected, reply) == FrameReply::Mismatch); // earlier count
+  ack(reply, sizeof(reply), 'I', id + 1, 7, 0xdeadbeef);
+  assert(classifyFrameReply(expected, reply) == FrameReply::Mismatch); // other session
+  ack(reply, sizeof(reply), 'I', id, 7, 0xdeadbeee);
+  assert(classifyFrameReply(expected, reply) == FrameReply::Mismatch); // other hash
+  assert(classifyFrameReply(expected, "ERR:SHOW:TL:INDEXED_SEQUENCE") == FrameReply::Error);
+  assert(classifyFrameReply(expected, "ERR:SHOW:TL:INDEXED_INTEGRITY") == FrameReply::Error);
+  assert(classifyFrameReply(expected, "REJECTED:SHOW:TIMELINE_BUSY") == FrameReply::Error);
+  assert(classifyFrameReply(expected, "REJECTED:SHOW:TIMELINE_LOCKED") == FrameReply::Error);
+  assert(classifyFrameReply(expected, "STATE:SHOW:IDLE") == FrameReply::Other);
+  assert(classifyFrameReply(expected, nullptr) == FrameReply::Other);
+  assert(classifyFrameReply(nullptr, expected) == FrameReply::Other);
+  puts("PASS: frame reply classification: exact ACK, stale session/count/hash, P4 ERR/REJECTED, unrelated");
 }

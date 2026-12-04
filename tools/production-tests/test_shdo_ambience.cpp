@@ -9,7 +9,7 @@ static ShdoStatus compile(const std::string &file,bool loop=true,unsigned durati
  std::string json=R"({"schema":"showduino-production-v2","package":{"version":2},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},"project":{"id":"ambience_test","name":"Ambience"},"devices":[{"id":"p4-bed","type":"p4-ambience","binding":{"route":"p4-ambience","nodeId":"p4"}}],"clips":[{"id":"bed","type":"audio","targetDeviceId":"p4-bed","startMs":1000,"durationMs":)"+std::to_string(duration)+R"(,"action":{"type":"audio","params":{"file":")"+file+R"(","volume":35,"loop":)"+(loop?"true":"false")+"}}}]}";
  ShdoManifest m{};uint16_t n=0;char err[128]{};
  auto status=shdoCompile(json.c_str(),json.size(),&m,cues,512,&n,err,sizeof(err));
- if(status==SHDO_OK){assert(n==(duration?3:2));assert(!strcmp(cues[0].command,"AMBIENCE:VOLUME:35"));assert(cues[0].timeMs==1000);if(duration){assert(!strcmp(cues[2].command,"AMBIENCE:STOP"));assert(cues[2].timeMs==1000+duration);}
+ if(status==SHDO_OK){assert(n==(duration?3:2));assert(!strcmp(cues[0].command,"AMBIENCE:VOLUME:35"));assert(cues[0].timeMs==1000);if(duration){assert(!strcmp(cues[2].command,"AMBIENCE:STOP:/showduino/audio/ambience/whales.wav"));assert(cues[2].timeMs==1000+duration);}
  char timeline[8192];auto len=shdoWriteTimelineJson(timeline,sizeof(timeline),cues,n);ProductionCue restored[8];ProductionTimeline t{};ProductionParseResult result{};
  assert(productionParseTimeline(timeline,len,restored,8,&t,&result));assert(t.cueCount==n);
  for(unsigned i=0;i<n;++i){assert(!strcmp(cues[i].command,restored[i].command));assert(!strcmp(restored[i].type,"AMBIENCE"));}}
@@ -32,7 +32,10 @@ int main(){
  std::string journey((std::istreambuf_iterator<char>(input)),{});assert(!journey.empty());
  ShdoManifest manifest{};uint16_t count=0;char error[128];
  assert(shdoCompile(journey.c_str(),journey.size(),&manifest,cues,512,&count,error,sizeof(error))==SHDO_OK);
- assert(count==405); // Recovery-only clips are absent from the compiled timeline.
+ assert(count==392); // Recovery-only clips are absent from the compiled timeline.
+ // AUD-H19: 405 before the atomic PLAY:VOL change - the 13 Audio Node
+ // clips each lost their separate VOLUME cue; the 5 ambience clips keep
+ // theirs (P4-local, no ESP-NOW loss window).
  assert(journey.find("recovery-bed-")==std::string::npos);
  assert(journey.find("a-recovery-lamp-")==std::string::npos);
  assert(journey.find("recovery-lamp-fx-")==std::string::npos);
@@ -43,5 +46,11 @@ int main(){
  unsigned scenes=0;
  for(unsigned i=0;i<count;++i)if(strstr(restored[i].command,":SCENE "))++scenes;
  assert(scenes==8);
- assert(showduinoAmbienceTimelineCommandAllowed("AMBIENCE:STOP"));puts("Timed ambience compile, persistent roundtrip and rejection tests passed");
+ assert(showduinoAmbienceTimelineCommandAllowed("AMBIENCE:STOP"));
+ assert(showduinoAmbienceTimelineCommandAllowed("AMBIENCE:STOP:/showduino/audio/ambience/whales.wav"));
+ assert(showduinoAmbienceCommandAllowed("AMBIENCE:STOP:/showduino/audio/ambience/whales.wav"));
+ assert(!showduinoAmbienceCommandAllowed("AMBIENCE:STOP:whales.wav"));
+ assert(!showduinoAmbienceCommandAllowed("AMBIENCE:STOP:/showduino/audio/system/boot.wav"));
+ assert(!showduinoAmbienceTimelineCommandAllowed("AMBIENCE:STOP:/showduino/audio/system/boot.wav"));
+ puts("Timed ambience compile, persistent roundtrip and rejection tests passed");
 }
