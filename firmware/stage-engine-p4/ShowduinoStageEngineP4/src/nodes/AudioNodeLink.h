@@ -28,6 +28,17 @@ struct AudioNodeStatus {
   char storage[16] = "UNKNOWN";
   char output[12] = "SPEAKER";
   char inventory[SHOWDUINO_AUDIO_INV_PER_PAGE][SHOWDUINO_AUDIO_REL_MAX + 1] = {};
+  // AUD-H02: deploy-time audio validation cache. inventory[] holds only
+  // the most recently polled page; inventoryKnown accumulates every page
+  // seen so a load/start check can answer "is this file on the node?"
+  // without waiting for a fresh poll. inventoryKnownPage records which
+  // page each entry came from, so a re-polled page drops files deleted
+  // from the node SD. inventoryScanComplete is true once every page of
+  // the node's current total has been seen.
+  char inventoryKnown[SHOWDUINO_AUDIO_INV_MAX][SHOWDUINO_AUDIO_REL_MAX + 1] = {};
+  uint16_t inventoryKnownPage[SHOWDUINO_AUDIO_INV_MAX] = {};
+  uint16_t inventoryKnownCount = 0;
+  bool inventoryScanComplete = false;
   /* GPIO22 NeoPixel line on the same physical Audio Node (not a second peer). */
   bool pixelCapable = false;
   bool pixelReady = false;
@@ -59,6 +70,11 @@ void audioNodeLinkBegin();
 void audioNodeLinkLoop();
 bool audioNodeLinkHandleReport(const char *line);
 bool audioNodeLinkHandleCommand(const char *command, char *reply, size_t replyLen);
+// AUD-H02: true when rel is in the accumulated inventory cache. The
+// comparison ignores a leading '/' on either side; the compiler's
+// clip file (effects/door.wav) and the node's inventory names share
+// the same relative form.
+bool audioNodeLinkInventoryKnown(const char *rel);
 void audioNodeLinkOnEmergency(bool active);
 void audioNodeLinkPublishToDirector();
 const AudioNodeStatus &audioNodeLinkStatus();
