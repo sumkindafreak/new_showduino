@@ -34,6 +34,10 @@ enum class ShowduinoIOPull : uint8_t {
 void showduinoIOBegin(ShowduinoIOSendFn sendFn);
 void showduinoIOReloadConfig();
 void showduinoIOService();
+// AUD-H24: freeze P4-local IO pulse expiry while the show is paused; resume
+// shifts pulse deadlines by the paused duration. See ShowPixels.h.
+void showduinoIOPause(uint32_t nowMs);
+void showduinoIOResume(uint32_t nowMs);
 void showduinoIOOnEmergency(bool active);
 void showduinoIOAllOff(const char *reason);
 void showduinoIOPublishState();
