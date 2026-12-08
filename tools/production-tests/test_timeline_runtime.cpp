@@ -286,22 +286,31 @@ int main() {
   owner.service(gShowduinoTestMillis, &legacy);
   owner.onEmergencyStop(gShowduinoTestMillis, &legacy);
   expect(owner.rt.state == SHOW_STATE_EMERGENCY_STOP, "emergency owns runtime state");
-  expect(owner.timeline.state() == TimelinePlayState::Paused,
-         "emergency pauses timeline");
+  expect(owner.timeline.state() == TimelinePlayState::Stopped && owner.rt.aborted,
+         "emergency aborts and stops timeline");
+  expect(!owner.handleResume(gShowduinoTestMillis, &legacy),
+         "resume rejected while emergency is active");
   expect(!owner.handleRun(gShowduinoTestMillis, &legacy),
          "show start is rejected while emergency is active");
 
   gShowduinoTestMillis = 2000;
   owner.service(gShowduinoTestMillis, &legacy);
-  expect(dispatchCount == 1, "paused emergency timeline does not dispatch");
+  expect(dispatchCount == 1, "stopped emergency timeline does not dispatch");
   owner.onEmergencyCleared(gShowduinoTestMillis, &legacy);
-  expect(owner.rt.state == SHOW_STATE_PAUSED,
-         "emergency clear does not automatically resume");
-
-  expect(owner.handleResume(gShowduinoTestMillis, &legacy), "operator resumes after clear");
-  gShowduinoTestMillis = 2600;
+  expect(owner.rt.state == SHOW_STATE_SHOW_LOADED,
+         "emergency clear leaves production loaded, not paused");
+  expect(!owner.handleResume(gShowduinoTestMillis, &legacy),
+         "interrupted performance cannot resume after clear");
   owner.service(gShowduinoTestMillis, &legacy);
-  expect(dispatchCount == 2, "remaining cue fires after explicit resume");
+  expect(dispatchCount == 1, "clear and rejected resume dispatch no cues");
+
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "explicit fresh start after clear");
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(dispatchCount == 2 && std::strcmp(lastCommand, "INTERNAL:TEST:first:start") == 0,
+         "fresh start begins at cue zero");
+  gShowduinoTestMillis = 4000;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(dispatchCount == 3, "remaining cue fires only in the fresh performance");
   expect(owner.rt.state == SHOW_STATE_FINISHED, "runtime reaches FINISHED");
 
   owner.handleStop(gShowduinoTestMillis, &legacy);

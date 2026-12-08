@@ -556,20 +556,13 @@ struct ShowRuntimeOwner {
       if (sendFn) sendFn("REJECTED:SHOW:EMERGENCY_ACTIVE");
       return false;
     }
-    if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
-      /* Operator resume after E-stop clear path uses SHOW:RESUME once emergency flag clear */
-    }
-    if (rt.state != SHOW_STATE_PAUSED && rt.state != SHOW_STATE_EMERGENCY_STOP) {
+    // Emergency invalidates playback. Only a normal operator pause is resumable.
+    if (rt.state != SHOW_STATE_PAUSED || timeline.state() != TimelinePlayState::Paused) {
       if (sendFn) sendFn("REJECTED:SHOW:INVALID_TRANSITION");
       return false;
     }
     if (!preflight()) return false;
-    if (timeline.state() == TimelinePlayState::Paused) {
-      timeline.Resume();
-    } else if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
-      /* Was paused by E-stop — Resume clock */
-      timeline.Resume();
-    }
+    timeline.Resume();
     if (!transitionLogged(SHOW_STATE_RUNNING, nowMs)) return false;
     syncFromTimeline();
     syncLegacyShow(legacy);
@@ -622,9 +615,12 @@ struct ShowRuntimeOwner {
   }
 
   void onEmergencyStop(uint32_t nowMs, ShowEngineState *legacy) {
-    /* Preserve cue + elapsed — pause only. Safety routing stays in .ino. */
-    if (timeline.state() == TimelinePlayState::Running) {
-      timeline.Pause();
+    // Abort playback rather than preserving a resumable performance.
+    // Keep the committed timeline for a deliberate fresh START after clearance.
+    if (timeline.state() == TimelinePlayState::Running ||
+        timeline.state() == TimelinePlayState::Paused) {
+      timeline.Stop();
+      rt.aborted = 1;
     }
     if (legacy) legacy->emergency = EmergencyState::Active;
     syncFromTimeline();
@@ -634,14 +630,11 @@ struct ShowRuntimeOwner {
   }
 
   void onEmergencyCleared(uint32_t nowMs, ShowEngineState *legacy) {
-    /* Mid-show E-stop left the timeline Paused → stay PAUSED (operator RESUME).
-       E-stop with no active playback → IDLE / SHOW_LOADED so Director can leave safe mode.
-       Must actually leave EMERGENCY_STOP or Director re-locks from the runtime mirror. */
+    // Clearance releases the latch, never the interrupted performance.
+    // A loaded show remains available for a deliberate new start.
     if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
       ShowState target = SHOW_STATE_IDLE;
-      if (timeline.state() == TimelinePlayState::Paused) {
-        target = SHOW_STATE_PAUSED;
-      } else if (rt.showName[0] && (rt.totalCues > 0 || rt.loaded)) {
+      if (timeline.cueTotal() > 0 && rt.showName[0]) {
         target = SHOW_STATE_SHOW_LOADED;
       }
       if (!transitionLogged(target, nowMs) && target != SHOW_STATE_IDLE) {
