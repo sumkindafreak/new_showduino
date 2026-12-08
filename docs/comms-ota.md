@@ -105,7 +105,7 @@ Generic `POST /api/updates/apply` without `component` still returns 501. P4 / Di
 
 ## Emergency
 
-* P4 GPIO25 hardwired NC remains independent of Comms.
+* P4 GPIO25 uses the installed normally-open momentary button to ground (active LOW, internal pull-up), confirmed by the owner on 7 December 2026. It remains independent of Comms. An open or cut wire reads HIGH and does not assert Emergency; this is not a fail-safe safety loop. Use independent safety isolation and verify continuity before commissioning. See [handover wiring decision](handover/NEXT_ACTIONS.md#13-gpio25-wiring--resolved-2026-12-07-2347-gmt-toby).
 * Emergency during CHECK / DOWNLOAD / VERIFY / WRITE: abort, do not boot a partial candidate, state `INTERRUPTED_BY_EMERGENCY`.
 * OTA writes are chunked with `vTaskDelay` so UART / ESP-NOW keep running on the main loop.
 * Wireless nodes may **ASSERT** emergency. They must never **CLEAR**.
