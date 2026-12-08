@@ -6,7 +6,7 @@ From a clean checkout on Windows or Linux, with Python 3.11+ and Arduino CLI 1.1
 
     python tools/release/build_bench_candidate.py --install
 
-The output is a new sibling directory named showduino-bench-<commit>, containing per-target binaries, build options, compile logs and a SHA-256 manifest. A failure stops packaging and records FAILED. Do not flash a failed or incomplete candidate.
+The output is a new sibling directory named showduino-bench-<commit>, containing per-target binaries, build options, compile logs and a SHA-256 manifest. The Comms target now regenerates its embedded Studio in a separate source snapshot using the pinned website integration commit, not website main. It records the generated header hash and asset report in the manifest. Internet access is needed for this build step unless `--studio-root` points to a local website checkout at the exact pinned commit. The tracked firmware checkout is never modified. A failure stops packaging and records FAILED. Do not flash a failed or incomplete candidate.
 
 Default profiles mirror CI: P4, Director reference, Comms, Audio, Pixel, Emergency, MOSFET, S3 Lamp FastLED. Explicit optional targets director-fastled and lamp-c3 are available; C3 Lamp is experimental and not covered by the current CI matrix. Select only the fitted lamp hardware. Legacy dependencies are retained for existing reference builds, not a completed FastLED migration.
 

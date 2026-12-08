@@ -3,12 +3,17 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
+import sys
+import zipfile
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = "3.3.12"
+# The integrated Studio commit; do not silently embed website main.
+STUDIO_COMMIT = "a3801d1f13a1bf9caa1690b6b6fc865aad0336f7"
 INDEX = "https://espressif.github.io/arduino-esp32/package_esp32_index.json"
 LIBS = [
     "lvgl@9.6.0", "GFX Library for Arduino@1.6.9", "TAMC_GT911@1.0.2",
@@ -43,13 +48,49 @@ def execute(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 def sha256(path):
-    return hashlib.file_digest(path.open("rb"), "sha256").hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+def prepare_comms_source(out, commit, studio_root):
+    # Export only tracked build inputs, so the user's checkout is untouched.
+    # Preserve the regenerated header and its provenance alongside the package.
+    source = out / "comms-source"
+    archive = out / "comms-source.zip"
+    execute("git", "archive", "--format=zip", "-o", str(archive), commit,
+            "firmware/s3-comms-controller", "firmware/shared-node",
+            "firmware/shared-pixel", "protocol", "web", "tools/embed-webui")
+    source.mkdir()
+    with zipfile.ZipFile(archive) as z:
+        for member in z.infolist():
+            dest = (source / member.filename).resolve()
+            if dest != source and source not in dest.parents:
+                raise RuntimeError("Unsafe archive member")
+        z.extractall(source)
+    archive.unlink()
+    env = os.environ.copy()
+    env.pop("SHOWDUINO_AUTHORING_ROOT", None)
+    env["SHOWDUINO_AUTHORING_REF"] = STUDIO_COMMIT
+    env["SHOWDUINO_AUTHORING_COMMIT"] = STUDIO_COMMIT
+    if studio_root:
+        env["SHOWDUINO_AUTHORING_ROOT"] = str(studio_root.resolve())
+    with (out / "embed-webui.log").open("w", encoding="utf-8") as log:
+        subprocess.run([sys.executable, str(source / "tools/embed-webui/embed_webui.py")],
+                       cwd=source, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+    report_path = source / "tools/embed-webui/last-build.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    if report.get("authoringStudio", {}).get("commit") != STUDIO_COMMIT:
+        raise RuntimeError("Generated Studio commit does not match pinned integration")
+    header = source / "firmware/s3-comms-controller/ShowduinoS3CommsController/src/web/WebAssets.generated.h"
+    return source, {"website_commit": STUDIO_COMMIT, "asset_build_hash": report["buildHash"],
+                    "generated_header_sha256": sha256(header),
+                    "report": str(report_path.relative_to(out))}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", action="store_true", help="Install the pinned reference core and libraries")
     parser.add_argument("--targets", nargs="+", choices=list(TARGETS), default=DEFAULTS)
     parser.add_argument("--output", type=Path, help="New output directory (default: sibling of repository)")
+    parser.add_argument("--studio-root", type=Path, help="Optional local website checkout at the pinned commit; otherwise fetch exact committed assets")
     args = parser.parse_args()
     if len(set(args.targets)) != len(args.targets):
         parser.error("Duplicate targets")
@@ -91,14 +132,24 @@ def main():
     save()
     for name in args.targets:
         sketch_rel, fqbn, flags = TARGETS[name]
-        sketch = ROOT / "firmware" / sketch_rel
+        source_root = ROOT
+        if name == "comms":
+            try:
+                source_root, manifest["embedded_studio"] = prepare_comms_source(out, commit, args.studio_root)
+                save()
+            except (OSError, RuntimeError, subprocess.CalledProcessError, ValueError) as error:
+                manifest["status"] = "FAILED"
+                manifest["error"] = f"Comms asset generation failed: {error}"
+                save()
+                raise SystemExit(manifest["error"]) from error
+        sketch = source_root / "firmware" / sketch_rel
         target_dir = out / name
         build = target_dir / "build"
         target_dir.mkdir()
-        extra = f'-I"{ROOT / "protocol"}" -I"{sketch}" {flags}'.strip()
+        extra = f'-I"{source_root / "protocol"}" -I"{sketch}" {flags}'.strip()
         command = ["arduino-cli", "compile", "--jobs", "2", "--fqbn", fqbn,
                    "--build-property", "compiler.cpp.extra_flags=" + extra,
-                   "--build-property", f'compiler.c.extra_flags=-I"{ROOT / "protocol"}" -I"{sketch}"',
+                   "--build-property", f'compiler.c.extra_flags=-I"{source_root / "protocol"}" -I"{sketch}"',
                    "--build-path", str(build), str(sketch)]
         entry = {"target": name, "sketch": sketch_rel, "fqbn": fqbn, "flags": flags,
                  "status": "BUILDING", "artifacts": []}
