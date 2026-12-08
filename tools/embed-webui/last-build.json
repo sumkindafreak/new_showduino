@@ -1,6 +1,6 @@
 {
   "buildHash": "1f712faafdda",
-  "buildUtc": "2026-12-07T08:05:16Z",
+  "buildUtc": "2026-12-08T01:57:50Z",
   "source": "web/showduino-studio + canonical website Studio V4",
   "output": "firmware/s3-comms-controller/ShowduinoS3CommsController/src/web/WebAssets.generated.h",
   "assetCount": 47,
