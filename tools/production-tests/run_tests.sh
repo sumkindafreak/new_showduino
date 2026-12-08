@@ -63,3 +63,7 @@ g++ -std=c++17 -Wall -Wextra -I"$HERE/stubs" \
 # Audio execution token and monotonic sequence contract.
 g++ -std=c++17 -Wall -Wextra -o "$HERE/audio_execution_tests" "$HERE/test_audio_execution.cpp"
 "$HERE/audio_execution_tests"
+
+# Persistent emergency record policy.
+g++ -std=c++17 -Wall -Wextra -o "$HERE/emergency_latch_record_tests" "$HERE/test_emergency_latch_record.cpp"
+"$HERE/emergency_latch_record_tests"

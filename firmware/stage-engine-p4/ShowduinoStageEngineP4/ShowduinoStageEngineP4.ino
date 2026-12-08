@@ -20,6 +20,8 @@
 */
 
 #include <Arduino.h>
+#include <Preferences.h>
+#include "../../../protocol/showduino_emergency_latch_record.h"
 #include "BoardConfig.h"
 #include "ShowEngineState.h"
 #include "ShowRuntimeOwner.h"
@@ -94,6 +96,11 @@ static ShowduinoTimelineTransfer::Session sIndexedTimeline;
 static uint32_t sAudioReceiptFailureSeen = 0;
 ProductionStore gProductionStore;
 static bool sProductionStoreReady = false;
+static bool sBootComplete = false;
+static bool sEmergencyApplied = false;
+static bool sLatchPersisted = false;
+static uint32_t sLatchRetryMs = 0;
+static EmergencySource sBootEmergencySource = EmergencySource::Remote;
 static uint32_t sProductionStoreRetryMs = 0;
 
 bool emergencyLocked = false;
@@ -108,6 +115,29 @@ static String *sWebReplySink = nullptr;
 static char sUsbLine[SHOWDUINO_COMMS_CMD_MAX + 1];
 static uint16_t sUsbLen = 0;
 static bool sUsbOverflow = false;
+
+// Only an explicit, valid CLEAR record permits a clear boot.
+static uint8_t readEmergencyRecord() {
+  Preferences prefs;
+  if (!prefs.begin("sd-estop", true)) return SHOWDUINO_LATCH_UNKNOWN;
+  const uint8_t record = prefs.getUChar("state", SHOWDUINO_LATCH_UNKNOWN);
+  prefs.end();
+  return record;
+}
+
+static bool persistEmergencyRecord(bool active) {
+  Preferences prefs;
+  if (!prefs.begin("sd-estop", false)) {
+    Serial.println("[ESTOP] NVS open failed");
+    return false;
+  }
+  const uint8_t record = showduinoEmergencyRecord(active);
+  const bool written = prefs.putUChar("state", record) == sizeof(record);
+  const bool verified = written && prefs.getUChar("state", SHOWDUINO_LATCH_UNKNOWN) == record;
+  prefs.end();
+  if (!verified) Serial.println("[ESTOP] NVS write/verify failed");
+  return verified;
+}
 
 void triggerEmergency(EmergencySource source);
 void triggerEmergencyWireless();
@@ -353,7 +383,18 @@ static void sendCommandReply(const String &message) {
 }
 
 void triggerEmergency(EmergencySource source) {
-  const bool already = emergencyLocked;
+  // Capture assertions during boot; defer uninitialised subsystem calls.
+  if (!sBootComplete) {
+    if (!emergencyLocked) {
+      emergencyLocked = true;
+      sBootEmergencySource = source;
+      sLatchPersisted = persistEmergencyRecord(true);
+    }
+    emergencyInputNoteAssertion();
+    emergencyPixelsSetWhite();
+    return;
+  }
+  const bool already = sEmergencyApplied;
   const int gpioRaw =
 #if SHOWDUINO_ESTOP_GPIO >= 0
       digitalRead(SHOWDUINO_ESTOP_GPIO);
@@ -403,6 +444,7 @@ void triggerEmergency(EmergencySource source) {
                     source == EmergencySource::NodeLoss ? "source=node-loss" : "source=remote");
 
   emergencyLocked = true;
+  sEmergencyApplied = true;
   if (source == EmergencySource::Physical) {
     gEmergencySourceId = 2;
   } else if (source == EmergencySource::LocalUsb) {
@@ -441,6 +483,9 @@ void triggerEmergency(EmergencySource source) {
   statusLedWrite(HIGH);
   pluginBusOnEmergency();
   showduinoIOOnEmergency(true);
+  // Apply safe outputs first, then persist; retry failures while latched.
+  if (!sLatchPersisted) sLatchPersisted = persistEmergencyRecord(true);
+  sLatchRetryMs = millis();
 
   sendToDirector(SHOWDUINO_LEGACY_STATUS_ELOCKED);
   sendToDirector(String(SHOWDUINO_WIRE_STATE_EMERGENCY_PREFIX) + SHOWDUINO_WIRE_EMERGENCY_ACTIVE);
@@ -478,7 +523,29 @@ static void rejectEmergencyClear(const char *code, const char *detail) {
   stageLogEmergency("CLEAR_REJECT", code);
 }
 
-static void applyEmergencyClear() {
+static bool applyEmergencyClear() {
+  if (physicalEstopAssertedNow()
+#if SHOWDUINO_ESTOP_GPIO >= 0
+      || digitalRead(SHOWDUINO_ESTOP_GPIO) == SHOWDUINO_ESTOP_ASSERTED_LEVEL
+#endif
+      ) {
+    rejectEmergencyClear("BUTTON_ACTIVE", "button asserted during clear");
+    return false;
+  }
+  if (!persistEmergencyRecord(false)) {
+    sLatchPersisted = false;
+    rejectEmergencyClear("STORAGE", "persistent clear not verified");
+    return false;
+  }
+#if SHOWDUINO_ESTOP_GPIO >= 0
+  if (digitalRead(SHOWDUINO_ESTOP_GPIO) == SHOWDUINO_ESTOP_ASSERTED_LEVEL) {
+    sLatchPersisted = persistEmergencyRecord(true);
+    rejectEmergencyClear("BUTTON_ACTIVE", "button asserted during NVS write");
+    return false;
+  }
+#endif
+  sLatchPersisted = false;
+  sEmergencyApplied = false;
   Serial.println("[ESTOP] CLEAR authorised — releasing latch");
   emergencyInputCancelClear();
   stageAudioStopEmergency();
@@ -509,6 +576,7 @@ static void applyEmergencyClear() {
   showduino_log_emergency(false);
   Serial.println("[SHOW] Returning to safe idle state");
   stageLogEmergency("CLEAR_SUCCESS", "latch released");
+  return true;
 }
 
 void clearEmergencyStop() {
@@ -600,8 +668,7 @@ static void handleEmergencyClearConfirm() {
   }
 
   Serial.println("[ESTOP] Clear confirmed");
-  applyEmergencyClear();
-  sendCommandReply(SHOWDUINO_LEGACY_EMERGENCY_CLEAR_OK);
+  if (applyEmergencyClear()) sendCommandReply(SHOWDUINO_LEGACY_EMERGENCY_CLEAR_OK);
 }
 
 static void handleEmergencyClearCancel() {
@@ -1696,6 +1763,17 @@ static void dispatchCommand(const String &command) {
 void handleCommand(String command, CommandSource source) {
   command.trim();
   if (command.length() == 0) return;
+  if (!sBootComplete) {
+    // Reject show/test/clear commands while hardware is initialising.
+    if (command == "EMERGENCY:STOP" || command == "ESTOP" || command == "E-STOP" ||
+        command == "PANIC" || command == "EMERGENCY:PANIC")
+      triggerEmergency(source == CommandSource::LocalUsb ? EmergencySource::LocalUsb : EmergencySource::Remote);
+    else if (source == CommandSource::Comms && command.startsWith("NODE:EMERGENCY:") &&
+             (command.indexOf("ASSERT:") >= 0))
+      triggerEmergency(EmergencySource::Wireless);
+    else Serial.println("[BOOT] Command rejected until hardware initialisation completes");
+    return;
+  }
 
   const CommandSource prevSource = sCmdSource;
   const ShowRuntimeSendFn prevSend = gRuntime.sendFn;
@@ -1855,7 +1933,7 @@ void readCommsSerial() {
         sBodyMode = false;
         sBodyGot = 0;
         sCmdSource = CommandSource::Comms;
-        webApiDispatch(sBodyHdr.method, sBodyHdr.path, n ? (const char *)sBodyBuf : "");
+        if (sBootComplete) webApiDispatch(sBodyHdr.method, sBodyHdr.path, n ? (const char *)sBodyBuf : "");
       }
       continue;
     }
@@ -1868,7 +1946,7 @@ void readCommsSerial() {
               hdr.length <= SHOWDUINO_DEPLOY_CHUNK_MAX) {
             if (hdr.length == 0) {
               sCmdSource = CommandSource::Comms;
-              webApiDispatch(hdr.method, hdr.path, "");
+              if (sBootComplete) webApiDispatch(hdr.method, hdr.path, "");
             } else {
               sBodyHdr = hdr;
               sBodyGot = 0;
@@ -2000,10 +2078,23 @@ void setup() {
   Serial.println("[ESTOP] Emergency input initialized (command path only; GPIO not assigned)");
 #endif
 
+  const uint8_t storedLatch = readEmergencyRecord();
+  emergencyLocked = showduinoEmergencyRecordRequiresLatch(storedLatch);
+  sLatchPersisted = storedLatch == SHOWDUINO_LATCH_ACTIVE;
+#if SHOWDUINO_ESTOP_GPIO >= 0
+  if (digitalRead(SHOWDUINO_ESTOP_GPIO) == SHOWDUINO_ESTOP_ASSERTED_LEVEL) {
+    emergencyLocked = true;
+    sBootEmergencySource = EmergencySource::Physical;
+  }
+#endif
+  if (emergencyLocked && !sLatchPersisted) sLatchPersisted = persistEmergencyRecord(true);
+  Serial.printf("[ESTOP] Boot latch=%s (NVS record=0x%02x)\n", emergencyLocked ? "ACTIVE" : "CLEAR", storedLatch);
+
   /* Generic I/O enters explicit high-impedance safe state before SD mount. */
   showduinoIOBegin(sendToDirectorC);
 
   emergencyPixelsBegin();
+  if (emergencyLocked) emergencyPixelsSetWhite();
 
   stageStorageSetLinkPump(pumpLocalServices);
   Serial.println("[SD] Mounting SD card...");
@@ -2019,6 +2110,7 @@ void setup() {
   }
 
   showPixelsApplyPersisted();
+  if (emergencyLocked) showPixelsOnEmergency(true);
 
   gRuntime.begin(sendToDirectorC);
   gRuntime.setOutputHooks(showCueNodeReady, showResetOutputs);
@@ -2067,7 +2159,11 @@ void setup() {
   webApiBegin(bootMs);
   showNetworkBegin();
 
-  gRuntime.bootToIdle();
+  // Never publish IDLE before restoring a pending emergency.
+  servicePhysicalEstop();
+  sBootComplete = true;
+  if (emergencyLocked) triggerEmergency(sBootEmergencySource);
+  else gRuntime.bootToIdle();
   lastHeartbeatMs = millis();
   Serial.println("[SYSTEM] Showduino ready");
   sendToDirector("BOOT:STAGE_ENGINE_READY");
@@ -2113,6 +2209,10 @@ void loop() {
   showPixelsService();
 
   if (emergencyLocked) {
+    if (!sLatchPersisted && millis() - sLatchRetryMs >= 1000UL) {
+      sLatchRetryMs = millis();
+      sLatchPersisted = persistEmergencyRecord(true);
+    }
     statusLedWrite((millis() / 250) % 2 == 0 ? HIGH : LOW);
     emergencyPixelsService();
   }
