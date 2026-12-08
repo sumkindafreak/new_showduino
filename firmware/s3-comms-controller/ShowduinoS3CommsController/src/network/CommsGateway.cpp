@@ -836,7 +836,7 @@ void commsGatewayUpdatesJson(String &json) {
     json += sCommsCand.sha256;
     json += "\",\n    \"url\": \"";
     json += sCommsCandUrl;
-    json += "\",\n    \"otaCapable\": true\n";
+    json += "\",\n    \"otaCapable\": false\n"; // Bench candidate: USB flash only.
     json += "  }";
   } else {
     json += "null";

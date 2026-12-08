@@ -12,6 +12,6 @@ Default profiles mirror CI: P4, Director reference, Comms, Audio, Pixel, Emergen
 
 First confirm exact bench GPIO and board profiles against the current laptop firmware. The P4 uses momentary active-LOW GPIO25; a missing/invalid emergency NVS record now intentionally boots latched, so confirm the button is released and use the normal authorised clear procedure. Do not erase NVS as a way to clear an emergency. A normally-open button cannot detect wire breaks; this firmware is not a certified hardware safety circuit.
 
-Bench sequence: isolated low-voltage loads first, test assertion and clear, power-cycle while latched, reject resume, check node fail-safe and safe output reset; only then test timeline transfer, audio, pixel effects and repeat playback. Keep the existing SD card backed up. OTA is outside this bench build.
+Bench sequence: isolated low-voltage loads first, test assertion and clear, power-cycle while latched, reject resume, check node fail-safe and safe output reset; only then test timeline transfer, audio, pixel effects and repeat playback. Keep the existing SD card backed up. Remote Comms OTA apply is disabled in this bench build; use wired USB flashing only. The legacy OTA implementation and pending-slot validation are retained for later security development, not enabled for installation.
 
 The script itself has not yet been executed against an Arduino toolchain in this review; the workflow compile results and the actual generated manifest are separate evidence. Do not claim that binaries exist until a build succeeds.
