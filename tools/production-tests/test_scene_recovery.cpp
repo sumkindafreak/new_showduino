@@ -41,7 +41,8 @@ int main(){
  uint32_t beforeEmergency=owner.rt.revision;
  gShowduinoTestMillis=500;owner.onEmergencyStop(500,&legacy);
  assert(!owner.handleStartScene(1000,500,&legacy,owner.sceneFingerprint(),owner.rt.revision));
- owner.onEmergencyCleared(500,&legacy);assert(owner.rt.state==SHOW_STATE_PAUSED);
+ owner.onEmergencyCleared(500,&legacy);assert(owner.rt.state==SHOW_STATE_SHOW_LOADED);
+ assert(!owner.handleResume(500,&legacy)); // only a deliberate fresh scene start is allowed
  owner.service(500,&legacy);assert(fired==2); // clear never starts playback
  assert(!owner.handleStartScene(1000,500,&legacy,owner.sceneFingerprint(),beforeEmergency)); // reject delayed pre-emergency requests
  legacy.emergency=EmergencyState::Active;assert(!owner.handleStartScene(1000,500,&legacy,owner.sceneFingerprint(),owner.rt.revision));
