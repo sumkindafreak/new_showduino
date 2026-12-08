@@ -353,6 +353,52 @@ static bool webCommandAllowed(const String &cmd) {
     }
     return true;
   }
+  // AUD-H13: RAM-deploy envelope families. The shared upload policy admits
+  // these prefixes; this second layer validates the command shape so the
+  // general web endpoint cannot smuggle node control traffic (grants,
+  // renames, emergency, ALL:OFF) inside a timeline family.
+  if (cmd.startsWith("MOSFET:NODE:")) {
+    ShowduinoMosfetOutCmd out;
+    if (!showduino_mosfet_parse_out_command(cmd.c_str(), &out)) return false;
+    return out.cmd == SHOWDUINO_MOSFET_CMD_OUT_OFF ||
+           out.cmd == SHOWDUINO_MOSFET_CMD_OUT_ON ||
+           out.cmd == SHOWDUINO_MOSFET_CMD_OUT_LEVEL ||
+           out.cmd == SHOWDUINO_MOSFET_CMD_OUT_PULSE ||
+           out.cmd == SHOWDUINO_MOSFET_CMD_OUT_FADE;
+  }
+  if (cmd.startsWith("ESTOP:NODE:PIXEL:")) {
+    // Compiled ESTOP pixel cues carry no node id ("ESTOP:NODE:PIXEL:...").
+    // Classify the inner pixel command; only segment/output commands may
+    // ride the timeline envelope (no STATUS / OWN:GRANT / ID / NAME, and
+    // no COUNT / INIT line reconfiguration).
+    if (cmd.length() > SHOWDUINO_COMMS_CMD_MAX) return false;
+    String inner = "PIXEL:";
+    inner += cmd.substring(17);
+    const ShowduinoPixelCmd parsed =
+        showduino_pixel_classify_command(inner.c_str());
+    return showduino_pixel_cmd_requires_init(parsed) != 0;
+  }
+  if (cmd.startsWith("LAMP:NODE:")) {
+    ShowduinoLampCommand parsed;
+    const ShowduinoLampCmd kind =
+        showduino_lamp_parse_command(cmd.c_str(), &parsed);
+    return kind == SHOWDUINO_LAMP_CMD_IGNITE ||
+           kind == SHOWDUINO_LAMP_CMD_EXTINGUISH ||
+           kind == SHOWDUINO_LAMP_CMD_FX ||
+           kind == SHOWDUINO_LAMP_CMD_BRIGHTNESS ||
+           kind == SHOWDUINO_LAMP_CMD_SOLID ||
+           kind == SHOWDUINO_LAMP_CMD_OFF ||
+           kind == SHOWDUINO_LAMP_CMD_STATUS;
+  }
+  if (cmd.startsWith("INTERNAL:LOG:") || cmd.startsWith("INTERNAL:TEST:")) {
+    // Timeline log/test markers only: a non-empty message, no line breaks.
+    // The runtime dispatch logs them and performs no output (P4.ino
+    // timelineDispatchCommand); nothing else under INTERNAL: is admitted.
+    if (cmd.length() > SHOWDUINO_COMMS_CMD_MAX) return false;
+    const int sep = cmd.indexOf(':', 9);
+    if (sep < 0 || sep + 1 >= (int)cmd.length()) return false;
+    return cmd.indexOf('\r') < 0 && cmd.indexOf('\n') < 0;
+  }
   return false;
 }
 

@@ -123,6 +123,20 @@ bool stageAmbienceHandleCommand(const char *c,char *r,size_t z){
   if(s.emergencyBlocked){snprintf(r,z,"ERR:AMBIENCE:EMERGENCY");return true;}
   if(!showduinoAmbienceCommandAllowed(c)){snprintf(r,z,"ERR:AMBIENCE:INVALID_COMMAND");return true;}
   if(!strcmp(c,"AMBIENCE:STOP")){stageAmbienceStop();snprintf(r,z,"OK:AMBIENCE:STOP");return true;}
+  if(!strncmp(c,"AMBIENCE:STOP:",14)){
+    // AUD-H06: per-clip STOP. Stop only if the tagged asset is the one
+    // playing (exact path, or a bare filename matching the tail of the
+    // playing path); otherwise leave the current ambience alone.
+    const char *tag=c+14;
+    bool match = s.playing && s.path[0] &&
+      (strcmp(s.path,tag)==0 ||
+       (strlen(s.path)>strlen(tag) &&
+        strcmp(s.path+strlen(s.path)-strlen(tag),tag)==0 &&
+        s.path[strlen(s.path)-strlen(tag)-1]=='/'));
+    if(match) stageAmbienceStop();
+    snprintf(r,z,match?"OK:AMBIENCE:STOP":"OK:AMBIENCE:STOP:IGNORED");
+    return true;
+  }
   if(!strncmp(c,"AMBIENCE:VOLUME:",16)){char *end=nullptr;long v=strtol(c+16,&end,10);if(!c[16]||*end||v<0||v>100){snprintf(r,z,"ERR:AMBIENCE:VOLUME");return true;}s.volume=v;snprintf(r,z,"OK:AMBIENCE:VOLUME:%ld",v);return true;}
   if(!strncmp(c,"AMBIENCE:PLAY:",14)){bool ok=play(c+14,false);snprintf(r,z,ok?"OK:AMBIENCE:PLAY":"ERR:AMBIENCE:%s",ok?"":s.error);return true;}
   if(!strncmp(c,"AMBIENCE:LOOP:",14)){bool ok=play(c+14,true);snprintf(r,z,ok?"OK:AMBIENCE:LOOP":"ERR:AMBIENCE:%s",ok?"":s.error);return true;}

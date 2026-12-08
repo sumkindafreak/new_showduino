@@ -15,6 +15,7 @@ struct PixelNodeStatus {
   uint32_t lastSeq = 0;
   uint32_t pendingSeq = 0;
   uint32_t lastRxMs = 0;
+  uint32_t receiptFailures = 0;
   char id[SHOWDUINO_PIXEL_ID_MAX + 1] = "";
   char name[SHOWDUINO_PIXEL_NAME_MAX + 1] = "";
   char mac[18] = "";

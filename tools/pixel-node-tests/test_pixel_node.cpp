@@ -163,6 +163,36 @@ int main() {
   expect(det.online == 2 && det.seen == 3 && std::strcmp(det.firstId, "LED-01") == 0,
          "detail fields");
 
+  // AUD-C01(b): the receipt contract. Every form the compiler emits for a
+  // pixel clip must classify theatrical, so the node reports
+  // PIXEL:ACCEPTED:<seq> and the P4 tracks it; STATUS and OWN:GRANT must
+  // not, or the P4 would wait forever for a receipt that never comes.
+  const char *theatricalForms[] = {
+      "PIXEL:NODE:LED-01:SEGMENT:0:RANGE:0:30",
+      "PIXEL:NODE:LED-01:SEGMENT:0:FX:FIRE",
+      "PIXEL:NODE:LED-01:SEGMENT:0:COLOR:255:80:0",
+      "PIXEL:NODE:LED-01:SEGMENT:0:COLOR2:16:24:32",
+      "PIXEL:NODE:LED-01:SEGMENT:0:BRIGHTNESS:255",
+      "PIXEL:NODE:LED-01:SEGMENT:0:SPEED:50",
+      "PIXEL:NODE:LED-01:SEGMENT:0:INTENSITY:80",
+      "PIXEL:NODE:LED-01:SEGMENT:0:RANDOMNESS:70",
+      "PIXEL:NODE:LED-01:SEGMENT:0:REVERSE:0",
+      "PIXEL:NODE:LED-01:SEGMENT:0:OFF",
+      "PIXEL:OFF",
+      "PIXEL:BLACKOUT",
+  };
+  for (size_t i = 0; i < sizeof(theatricalForms) / sizeof(theatricalForms[0]); ++i) {
+    expect(showduino_pixel_cmd_theatrical(
+               showduino_pixel_classify_command(theatricalForms[i])) != 0,
+           "compiler pixel form is theatrical (receipt-tracked)");
+  }
+  expect(showduino_pixel_cmd_theatrical(
+             showduino_pixel_classify_command("PIXEL:STATUS")) == 0,
+         "STATUS is not receipt-tracked");
+  expect(showduino_pixel_cmd_theatrical(
+             showduino_pixel_classify_command("PIXEL:OWN:GRANT")) == 0,
+         "OWN:GRANT is not receipt-tracked");
+
   char ann[96];
   expect(showduino_pixel_format_announce(ann, sizeof(ann), "AA:BB:CC:DD:EE:FF", "0.1.0",
                                         "SEARCHING", "LED-01", "ENTRANCE HALL", 60, 0, 0) ==

@@ -17,7 +17,16 @@ inline bool directorCueSummary(const char *command, char *out, size_t size) {
   else if (!strncmp(command,"AMBIENCE:LOOP:",14)) {p=command+14;label="P4 ambience loop";}
   if (label) { const char *leaf=strrchr(p,'/');snprintf(out,size,"%s: %s",label,leaf?leaf+1:p);return true; }
   if (!strcmp(command,"AUDIO:NODE:STOP")) {snprintf(out,size,"Audio stop");return true;}
+  if (!strncmp(command,"AUDIO:NODE:STOP:",16)) {
+    // AUD-H06: per-clip STOP names the file it stops.
+    const char *p=command+16; const char *leaf=strrchr(p,'/');
+    snprintf(out,size,"Audio stop: %s",leaf?leaf+1:p);return true;
+  }
   if (!strcmp(command,"AMBIENCE:STOP")) {snprintf(out,size,"P4 ambience stop");return true;}
+  if (!strncmp(command,"AMBIENCE:STOP:",14)) {
+    const char *p=command+14; const char *leaf=strrchr(p,'/');
+    snprintf(out,size,"P4 ambience stop: %s",leaf?leaf+1:p);return true;
+  }
   if (!strncmp(command,"LAMP:",5) || !strncmp(command,"MOSFET:NODE:",12)) {
     snprintf(out,size,"%s",command);return true;
   }
