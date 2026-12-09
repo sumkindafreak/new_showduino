@@ -1,0 +1,503 @@
+##### showduino-review/audit-repos/showduino.com
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: main ccac988
+branches:
+  main ccac988 ccac988da24f759b6c8eaa56a5ee060fb6ce38a1
+stash: 0 entries
+status:
+
+##### showduino-review/fix-check/showduino.com
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: fix/audit-studio-validation-pixels d663431
+branches:
+  fix/audit-studio-validation-pixels d663431 d6634316d2b3fd9fed2b11cef13434c689eb4c11
+stash: 0 entries
+status:
+
+##### showduino-review/fix-highs/new_showduino-comms
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/new_showduino-comms)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/audit-highs-firmware-comms f191e95
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/fix-highs/new_showduino-runtime
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/new_showduino-runtime)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/audit-highs-firmware-runtime e399497
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+ M tools/production-tests/pixel_segment_tests
+ M tools/production-tests/shdo_tests
+ M tools/production-tests/studio_export_tests
+ M tools/production-tests/web_body_tests
+
+##### showduino-review/fix-highs/new_showduino
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/audit-highs-firmware 84183d3
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/fix-highs/showduino.com
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: muse/audit-highs-website 84c7251
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+  muse/audit-highs-website 84c7251 84c7251cd7898142b4e837d76655254bb8a0d137
+  muse/round2-cue-policy-website 4a8ba33 4a8ba33d71895825a360500c5f2d0f4651746ca5
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round2-lows-docs-website 4d5d309 4d5d309ed004c03e92308c66bfe3509bea3eb886
+  muse/round2-mediums-website be19e6b be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40
+  muse/round2-s3-timemachine-website 0006bb4 0006bb43afb08276572c85b4abc5fe449fbb8c24
+  muse/round2-validator-website 1bd4c12 1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7
+stash: 0 entries
+status:
+
+##### showduino-review/postmerge-check/showduino.com
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: main 06820c8
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+stash: 0 entries
+status:
+
+##### showduino-review/repo
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/new_showduino (fetch);origin	https://github.com/sumkindafreak/new_showduino (push);
+HEAD: main 94af311
+branches:
+  main 94af311 94af311dfdaf43b5b4f75c013b81504031164261
+stash: 0 entries
+status:
+
+##### showduino-review/round2/integration-firmware
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/integration-firmware)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/round3-m08-firmware ef1cbf2
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+ D docs/node-reconciliation-protocol.md
+ M firmware/audio-node-esp32-a1s/ShowduinoAudioNode/src/AudioCommand.cpp
+ M firmware/c3-lamp-node/ShowduinoC3LampNode/src/LampProtocol.cpp
+ M firmware/c3-pixel-node/ShowduinoC3PixelNode/src/PixelProtocol.cpp
+ M firmware/mosfet-node-esp32/ShowduinoMosfetNode/src/MosfetProtocol.cpp
+ M firmware/s3-lamp-node/ShowduinoS3LampNode/src/LampProtocol.cpp
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/ShowduinoStageEngineP4.ino
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/AudioNodeLink.cpp
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/AudioNodeLink.h
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/LampNodeLink.cpp
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/LampNodeLink.h
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/MosfetNodeLink.cpp
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/MosfetNodeLink.h
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/PixelNodeLink.cpp
+ M firmware/stage-engine-p4/ShowduinoStageEngineP4/src/nodes/PixelNodeLink.h
+ M protocol/showduino_cue_dedup.h
+ D protocol/showduino_node_reconcile.h
+ M tools/production-tests/pixel_segment_tests
+ M tools/production-tests/run_tests.sh
+ M tools/production-tests/shdo_tests
+ M tools/production-tests/studio_export_tests
+ D tools/production-tests/test_node_reconcile.cpp
+ M tools/production-tests/web_body_tests
+ M tools/production-tests/web_timeline_upload_policy_tests
+?? tools/production-tests/shdo_compile_cli
+
+##### showduino-review/round2/integration-website
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/showduino.com/.git/worktrees/integration-website)
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: muse/round2-integration-website e132350
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+  muse/audit-highs-website 84c7251 84c7251cd7898142b4e837d76655254bb8a0d137
+  muse/round2-cue-policy-website 4a8ba33 4a8ba33d71895825a360500c5f2d0f4651746ca5
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round2-lows-docs-website 4d5d309 4d5d309ed004c03e92308c66bfe3509bea3eb886
+  muse/round2-mediums-website be19e6b be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40
+  muse/round2-s3-timemachine-website 0006bb4 0006bb43afb08276572c85b4abc5fe449fbb8c24
+  muse/round2-validator-website 1bd4c12 1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-cue-policy-firmware
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/ws-cue-policy-firmware)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/round2-cue-policy-firmware 65910f0
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-cue-policy-website
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/showduino.com/.git/worktrees/ws-cue-policy-website)
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: muse/round2-cue-policy-website 4a8ba33
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+  muse/audit-highs-website 84c7251 84c7251cd7898142b4e837d76655254bb8a0d137
+  muse/round2-cue-policy-website 4a8ba33 4a8ba33d71895825a360500c5f2d0f4651746ca5
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round2-lows-docs-website 4d5d309 4d5d309ed004c03e92308c66bfe3509bea3eb886
+  muse/round2-mediums-website be19e6b be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40
+  muse/round2-s3-timemachine-website 0006bb4 0006bb43afb08276572c85b4abc5fe449fbb8c24
+  muse/round2-validator-website 1bd4c12 1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-lows-docs-firmware
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/ws-lows-docs-firmware)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/round2-lows-docs-firmware 2101a0c
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-lows-docs-website
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/showduino.com/.git/worktrees/ws-lows-docs-website)
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: muse/round2-lows-docs-website 4d5d309
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+  muse/audit-highs-website 84c7251 84c7251cd7898142b4e837d76655254bb8a0d137
+  muse/round2-cue-policy-website 4a8ba33 4a8ba33d71895825a360500c5f2d0f4651746ca5
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round2-lows-docs-website 4d5d309 4d5d309ed004c03e92308c66bfe3509bea3eb886
+  muse/round2-mediums-website be19e6b be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40
+  muse/round2-s3-timemachine-website 0006bb4 0006bb43afb08276572c85b4abc5fe449fbb8c24
+  muse/round2-validator-website 1bd4c12 1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-mediums-firmware
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/ws-mediums-firmware)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/round2-mediums-firmware 10a7372
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-mediums-website
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/showduino.com/.git/worktrees/ws-mediums-website)
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: muse/round2-mediums-website be19e6b
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+  muse/audit-highs-website 84c7251 84c7251cd7898142b4e837d76655254bb8a0d137
+  muse/round2-cue-policy-website 4a8ba33 4a8ba33d71895825a360500c5f2d0f4651746ca5
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round2-lows-docs-website 4d5d309 4d5d309ed004c03e92308c66bfe3509bea3eb886
+  muse/round2-mediums-website be19e6b be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40
+  muse/round2-s3-timemachine-website 0006bb4 0006bb43afb08276572c85b4abc5fe449fbb8c24
+  muse/round2-validator-website 1bd4c12 1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-s3-timemachine-firmware
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/ws-s3-timemachine-firmware)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/round2-s3-timemachine-firmware 414f5f0
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-s3-timemachine-website
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/showduino.com/.git/worktrees/ws-s3-timemachine-website)
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: muse/round2-s3-timemachine-website 0006bb4
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+  muse/audit-highs-website 84c7251 84c7251cd7898142b4e837d76655254bb8a0d137
+  muse/round2-cue-policy-website 4a8ba33 4a8ba33d71895825a360500c5f2d0f4651746ca5
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round2-lows-docs-website 4d5d309 4d5d309ed004c03e92308c66bfe3509bea3eb886
+  muse/round2-mediums-website be19e6b be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40
+  muse/round2-s3-timemachine-website 0006bb4 0006bb43afb08276572c85b4abc5fe449fbb8c24
+  muse/round2-validator-website 1bd4c12 1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-validator-firmware
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/ws-validator-firmware)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/round2-validator-firmware 5862c26
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/round2/ws-validator-website
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/showduino.com/.git/worktrees/ws-validator-website)
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: muse/round2-validator-website 1bd4c12
+branches:
+  main 06820c8 06820c8fffb48cf96aacbdb8554bfefb3f3b595f
+  muse/audit-highs-website 84c7251 84c7251cd7898142b4e837d76655254bb8a0d137
+  muse/round2-cue-policy-website 4a8ba33 4a8ba33d71895825a360500c5f2d0f4651746ca5
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round2-lows-docs-website 4d5d309 4d5d309ed004c03e92308c66bfe3509bea3eb886
+  muse/round2-mediums-website be19e6b be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40
+  muse/round2-s3-timemachine-website 0006bb4 0006bb43afb08276572c85b4abc5fe449fbb8c24
+  muse/round2-validator-website 1bd4c12 1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7
+stash: 0 entries
+status:
+
+##### showduino-review/round3/ws-emergency/new_showduino
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (push);
+HEAD: muse/round3-emergency-firmware cdd4c1a
+branches:
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round3-emergency-firmware cdd4c1a cdd4c1aa586dbd799d13dc585ed87a6f59168f5f
+stash: 0 entries
+status:
+
+##### showduino-review/round3/ws-h24/new_showduino
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (push);
+HEAD: muse/round3-h24-firmware 299d007
+branches:
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round3-h24-firmware 299d007 299d007abc8ab9966c8ee9292a752d43c848491f
+stash: 0 entries
+status:
+
+##### showduino-review/round3/ws-m08/new_showduino
+.git: FILE (worktree; gitdir: gitdir: /home/hatch/workspace/showduino-review/fix-highs/new_showduino/.git/worktrees/integration-firmware)
+remote: origin	https://github.com/sumkindafreak/new_showduino.git (fetch);origin	https://github.com/sumkindafreak/new_showduino.git (push);
+HEAD: muse/round3-m08-firmware ef1cbf2
+branches:
+  main 13dc448 13dc44847c3c3c7e7d376de92d6c710134d43906
+  muse/audit-highs-firmware 84183d3 84183d372aee924521fcd0795d1fdd0abea6425d
+  muse/audit-highs-firmware-comms f191e95 f191e952982dda7dc6029bef6523bc8f490321f7
+  muse/audit-highs-firmware-runtime e399497 e399497b62ce1e3db1c45c910408df24a02f1e30
+  muse/round2-cue-policy-firmware 65910f0 65910f097910e20539865ffe48add6d3f41187cd
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round2-lows-docs-firmware 2101a0c 2101a0cf1c7015ad7204cf4f0ac7344ef02a8318
+  muse/round2-mediums-firmware 10a7372 10a73728578a8d907a4de69d66a09931c950358e
+  muse/round2-s3-timemachine-firmware 414f5f0 414f5f037deb39a08c36c0ff1da48ef6a0ddec4c
+  muse/round2-validator-firmware 5862c26 5862c26fc195372c162e3a87c976b8beff27e789
+  muse/round3-m08-firmware ef1cbf2 ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c
+stash: 0 entries
+status:
+
+##### showduino-review/round3/ws-policy/new_showduino
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (push);
+HEAD: muse/round3-policy-firmware fb420bb
+branches:
+  muse/round3-m08-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round3-policy-firmware fb420bb fb420bb1a84d6a1424984971e07c7a3efafbf9bc
+stash: 0 entries
+status:
+
+##### showduino-review/round3/ws-policy/showduino.com
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-website (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-website (push);
+HEAD: muse/round3-policy-website e132350
+branches:
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round3-policy-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+stash: 0 entries
+status:
+ M js/showduino-cue-policy.js
+
+##### showduino-review/round3/ws-studio/new_showduino
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (push);
+HEAD: muse/round3-studio-firmware 39186eb
+branches:
+  muse/round3-m08-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round3-studio-firmware 39186eb 39186eb1daaf6934b0bce9d73628367297291be9
+stash: 0 entries
+status:
+
+##### showduino-review/round3/ws-studio/showduino.com
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-website (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-website (push);
+HEAD: muse/round3-studio-website 0e707b4
+branches:
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round3-studio-website 0e707b4 0e707b435df6a6d7096fad7d81fa75d6ce8fac47
+stash: 0 entries
+status:
+
+##### showduino-review/round3/ws-validator/new_showduino
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-firmware (push);
+HEAD: muse/round3-validator-firmware dd53caa
+branches:
+  muse/round2-integration-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+  muse/round3-validator-firmware dd53caa dd53caa98c32987b7bbccbe2d5039dbba50138a9
+stash: 0 entries
+status:
+ M tools/production-tests/pixel_segment_tests
+ M tools/production-tests/shdo_tests
+ M tools/production-tests/studio_export_tests
+ M tools/production-tests/web_body_tests
+ M tools/production-tests/web_timeline_upload_policy_tests
+?? tools/production-tests/shdo_compile_cli
+
+##### showduino-review/round3/ws-validator/showduino.com
+.git: DIR
+remote: origin	/home/hatch/workspace/showduino-review/round2/integration-website (fetch);origin	/home/hatch/workspace/showduino-review/round2/integration-website (push);
+HEAD: muse/round3-validator-website e132350
+branches:
+  muse/round2-integration-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+  muse/round3-validator-website e132350 e1323503f9338b292cef6b3bdce8b4894fcbce92
+stash: 0 entries
+status:
+ M .github/workflows/website-browser-tests.yml
+ M docs/STUDIO_CREATOR_DEPLOYMENT.md
+ M js/studio-deploy.js
+ M js/studio-package.js
+ M js/studio-projects.js
+ M studio.html
+ M tests/browser/studio-roundtrip.cjs
+ M tests/shdo-validator.test.cjs
+ M tests/studio-audio-filename-limit.test.cjs
+ M tests/studio-audio-node-pixels.test.cjs
+ M tests/studio-cue-policy.test.cjs
+ M tests/studio-estop-node-pixels.test.cjs
+ M tests/studio-first-show.test.cjs
+ M tests/studio-lamp-authoring.test.cjs
+ M tests/studio-parity-fixture.test.cjs
+ M tests/studio-shdo-v2.test.cjs
+ M tools/shdo-validator/README.md
+ M tools/shdo-validator/fixtures/generate-fixtures.cjs
+ M tools/shdo-validator/shdo-validate.cjs
+?? js/studio-validator.js
+?? tests/fixtures/shdo-validator/v04-cueclass-disabled-ok.shdo
+?? tests/fixtures/shdo-validator/v04-cueclass-downgrade.shdo
+?? tests/fixtures/shdo-validator/v04-cueclass-raw-downgrade.shdo
+?? tests/fixtures/shdo-validator/v04-cueclass-upgrade-ok.shdo
+?? tests/fixtures/shdo-validator/v06-cueclass-unknown.shdo
+?? tests/studio-validator-integration.test.cjs
+
+##### showduino-website-review/fixes/repo
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: main 850dea0
+branches:
+  main 850dea0 850dea084320a45fb89b584507eda1514662b8dd
+stash: 0 entries
+status:
+
+##### showduino-website-review/repo
+.git: DIR
+remote: origin	https://github.com/sumkindafreak/showduino.com.git (fetch);origin	https://github.com/sumkindafreak/showduino.com.git (push);
+HEAD: main 850dea0
+branches:
+  main 850dea0 850dea084320a45fb89b584507eda1514662b8dd
+stash: 0 entries
+status:
+
+--- real LocalSecrets.h (non-example) ---
+--- .env files ---
+--- untracked test binaries ---
+/home/hatch/workspace/showduino-review/round2/integration-firmware/tools/production-tests/shdo_compile_cli
+/home/hatch/workspace/showduino-review/round3/ws-validator/new_showduino/tools/production-tests/shdo_compile_cli

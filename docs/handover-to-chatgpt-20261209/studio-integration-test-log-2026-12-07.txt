@@ -1,0 +1,30 @@
+Studio integration final verification — branch muse/dev-studio-integration-2026-12-07 @618971d — 2026-12-07T23:54:38Z — node v24.22.1
+===== node tests/studio-firmware-upload-policy.test.cjs =====
+Firmware upload policy pre-flight: PIXEL/AUDIO:NODE/MOSFET/ESTOP-pixel/LAMP/INTERNAL accepted; control commands refused before upload.
+Running deployment regression: studio-lamp-authoring.test.cjs
+Lamp authoring (AUD-H09): lamp track/clip type, lamp-node export for lamp/lighting/fx, deploy mirrors shdoCompileLamp, unknown effects refused, log/test compile to INTERNAL cues.
+Running deployment regression: studio-pixel-line.test.cjs
+Pixel line (AUD-H23): one physical line (PIXEL_LINE_MAX 1); imported lines 2-32 normalise to 1; legacy clips warn instead of pretending a separate output exists.
+Running deployment regression: studio-ram-deploy-supplied-productions.test.cjs
+RAM-deployable supplied productions (AUD-H21/H13): first-audio-test, all-nodes and audio-dual-pixel-bench compile and pass the widened upload envelope; time-machine still fails only on its 5 ambience clips.
+EXIT:0
+===== node tests/studio-shdo-v2.test.cjs =====
+SHDO v2 round trip passed: 2 devices, 2 clips, 13 P4 commands.
+EXIT:0
+===== node tests/studio-firmware-limits.test.cjs =====
+PASS: Studio P4 limit checker matches the firmware compiler on 24 exported shows.
+EXIT:0
+===== node tests/studio-lamp-authoring.test.cjs =====
+Lamp authoring (AUD-H09): lamp track/clip type, lamp-node export for lamp/lighting/fx, deploy mirrors shdoCompileLamp, unknown effects refused, log/test compile to INTERNAL cues.
+EXIT:0
+===== node tests/studio-pixel-line.test.cjs =====
+Pixel line (AUD-H23): one physical line (PIXEL_LINE_MAX 1); imported lines 2-32 normalise to 1; legacy clips warn instead of pretending a separate output exists.
+EXIT:0
+===== node tests/studio-ram-deploy-supplied-productions.test.cjs =====
+RAM-deployable supplied productions (AUD-H21/H13): first-audio-test, all-nodes and audio-dual-pixel-bench compile and pass the widened upload envelope; time-machine still fails only on its 5 ambience clips.
+EXIT:0
+===== node tests/studio-export-oversize-guard.test.cjs =====
+Time Machine canonical export: 55816 B (limit 49152 B)
+first-audio-test canonical export: 3757 B (limit 49152 B)
+Export oversize guard: Time Machine refused, fitting export downloads.
+EXIT:0
