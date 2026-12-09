@@ -85,10 +85,14 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   // Round-2 pause/resume: show-clock commands arrive as
   // MOSFET:SHOW:CLOCK|PAUSE|RESUME:<showMs> (P4 broadcast, one ROUTE
   // per node). They run before the ownership gate: a pause must freeze
-  // fades/pulses even without a fresh grant. Emergency refuses them,
+  // cancel physical effects even without a fresh grant. Emergency refuses them,
   // and a pause interrupted by ESTOP stays refused after the clear
   // until a fresh show (SHOW:CLOCK:0).
   if (!strncmp(command, "MOSFET:SHOW:", 13)) {
+    if (origin != SHOWDUINO_CMD_ORIGIN_SHOW) {
+      mosfetEspNowSend("MOSFET:SHOW:REJECTED:ORIGIN", sequence);
+      return false;
+    }
     const char *bare = command + 7;  // "SHOW:PAUSE:<showMs>"
     const bool emergency = mosfetNodeStateEmergency();
     uint32_t showMs = 0;
@@ -123,6 +127,9 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
     if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:CLOCK:", &showMs)) {
       if (!sShowClock.apply(bare, millis(), emergency)) {
         mosfetEspNowSend("MOSFET:SHOW:CLOCK:REJECTED:EMERGENCY", sequence);
+      } else if (showMs == 0) {
+        // Fresh show clears the pause gate, not previous output levels.
+        mosfetOutputEngineResumeForShow(millis());
       }
       return true;
     }
