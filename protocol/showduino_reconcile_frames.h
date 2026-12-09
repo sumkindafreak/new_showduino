@@ -61,6 +61,26 @@ inline bool encode(char *out, size_t cap, const char *snapshot,
   return true;
 }
 
+// Send a complete, non-truncated snapshot using the existing radio API.
+// A failed fragment aborts this attempt. The P4 must not act on a partial
+// reply and may issue a fresh query later. No output state is changed here.
+using SendFrameFn = bool (*)(const char *, uint32_t);
+inline bool sendSnapshot(const char *snapshot, int formattedLength, size_t capacity,
+                         uint32_t request, SendFrameFn send) {
+  if (!snapshot || !send || !request || formattedLength <= 0 ||
+      static_cast<size_t>(formattedLength) >= capacity ||
+      static_cast<size_t>(formattedLength) > kMaxSnapshot ||
+      strlen(snapshot) != static_cast<size_t>(formattedLength)) return false;
+  const uint8_t count = countParts(snapshot);
+  if (!count) return false;
+  char frame[SHOWDUINO_NODE_COMMAND_MAX];
+  for (uint8_t i = 0; i < count; ++i) {
+    if (!encode(frame, sizeof(frame), snapshot, request, i) ||
+        !send(frame, request)) return false;
+  }
+  return true;
+}
+
 inline bool hex8(const char *s, uint32_t &v) {
   v = 0;
   for (size_t i = 0; i < 8; ++i) {
