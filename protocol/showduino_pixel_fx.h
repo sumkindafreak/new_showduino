@@ -165,4 +165,42 @@ inline ShowduinoPixelSegmentState showduinoPixelDefaultSegment() {
   return s;
 }
 
+// Round-3 (AUD-H24): re-base one segment's clocks on SHOW:RESUME.
+// `pausedMs` is the wall time the show spent paused, `pausedSinceMs`
+// the wall time the pause started, `nowMs` the wall time of the resume.
+// A segment that was already running when the pause began is shifted by
+// the paused duration, so its effect continues from the frozen frame.
+// A segment that was STARTed *during* the pause (a boundary cue: the P4
+// dispatched it just before SHOW:PAUSE and it arrived after) never ran
+// while paused, so shifting it would push startedMs past nowMs and its
+// elapsed time would underflow — the segment would expire instantly or
+// render at a garbage phase. It is re-anchored at the resume instead,
+// so on resume it begins from elapsed 0. Inactive segments keep their
+// clocks untouched: nothing renders them, and a later START re-anchors
+// them anyway.
+inline void showduinoPixelShiftSegmentForResume(
+    ShowduinoPixelSegmentState *seg, uint32_t pausedMs,
+    uint32_t pausedSinceMs, uint32_t nowMs) {
+  if (!seg || !seg->active) return;
+  if (seg->startedMs >= pausedSinceMs) {
+    seg->startedMs = nowMs;
+    seg->lastStepMs = 0;
+    return;
+  }
+  seg->startedMs += pausedMs;
+  if (seg->lastStepMs != 0) seg->lastStepMs += pausedMs;
+}
+
+// Same rule for the commissioning-test / locate clocks, which are plain
+// wall timestamps rather than segment clocks. A test or locate that was
+// already running when the pause began shifts; one started during the
+// pause re-anchors at the resume.
+inline uint32_t showduinoPixelShiftStartedForResume(
+    uint32_t startedMs, bool active, uint32_t pausedMs,
+    uint32_t pausedSinceMs, uint32_t nowMs) {
+  if (!active) return startedMs;
+  if (startedMs >= pausedSinceMs) return nowMs;
+  return startedMs + pausedMs;
+}
+
 #endif /* SHOWDUINO_PIXEL_FX_H */

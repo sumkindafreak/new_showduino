@@ -1,5 +1,12 @@
 # Show pixel lines: automatic ten-pixel minimum (candidate)
 
+> **Superseded in part by AUD-M29 (2026-12-04):** the 10-pixel value below
+> is still the default for a missing, zero or invalid stored count, but an
+> explicitly commissioned count of 1..maximum is now honoured as-is — a
+> stored 3 or 5 is no longer normalised up to 10 at boot. See
+> `docs/pixel-default-policy.md` and `protocol/showduino_pixel_defaults.h`.
+> This document is kept as the dated record of the original proposal.
+
 This change is proposed for the non-DMX bench-test build. It has **not** been physically accepted.
 
 ## Intended behaviour

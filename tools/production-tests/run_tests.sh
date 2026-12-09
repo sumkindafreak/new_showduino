@@ -63,3 +63,25 @@ g++ -std=c++17 -Wall -Wextra -I"$HERE/stubs" \
 # Audio execution token and monotonic sequence contract.
 g++ -std=c++17 -Wall -Wextra -o "$HERE/audio_execution_tests" "$HERE/test_audio_execution.cpp"
 "$HERE/audio_execution_tests"
+
+# WS2 (AUD-H24): the real shared pixel engine on host — SHOW:PAUSE
+# freezes the frame, SHOW:RESUME continues from the frozen frame,
+# boundary segments re-anchor at the resume. Compiling the real engine
+# here also guards the shared file against duplicate definitions.
+g++ -std=c++17 -Wall -Wextra \
+  -DSHOWDUINO_PIXEL_DATA_PIN=2 \
+  -DSHOWDUINO_PIXEL_ORDER='(NEO_GRB+NEO_KHZ800)' \
+  -DSHOWDUINO_PIXEL_DATA_RESISTOR_OHMS=330 \
+  -I"$HERE/../../tools/lamp-node-tests/stubs" \
+  -I"$HERE/../../tools/led-backend-tests/stubs" \
+  -I"$HERE/../.." -I"$HERE/../../firmware/shared-pixel" \
+  -o "$HERE/pixel_engine_pause_tests" \
+  "$HERE/test_pixel_engine_pause.cpp"
+"$HERE/pixel_engine_pause_tests"
+
+# F-02 emergency latch: persistence across reboots, healthy input
+# never auto-clears, input level mapping (installed momentary NO,
+# asserted LOW; NC-loop parameterisation covered for reference only).
+g++ -std=c++17 -Wall -Wextra -I"$HERE/../../protocol" \
+  -o "$HERE/emergency_latch_tests" "$HERE/test_emergency_latch.cpp"
+"$HERE/emergency_latch_tests"

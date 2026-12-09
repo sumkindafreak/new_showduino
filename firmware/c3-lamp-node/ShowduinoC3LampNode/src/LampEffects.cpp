@@ -53,6 +53,23 @@ void lampEffectsReset(ShowduinoLampFx fx) {
   s.glowDir = 3;
 }
 
+static void shiftTimer(uint32_t *stamp, uint32_t pausedMs,
+                       uint32_t pausedSinceMs, uint32_t nowMs) {
+  if (!stamp || *stamp == 0) return;  // never fired: fire on schedule
+  if (*stamp >= pausedSinceMs) *stamp = nowMs;  // set during the pause
+  else *stamp += pausedMs;                      // set before the pause
+}
+
+void lampEffectsOnShowResumed(uint32_t pausedMs, uint32_t pausedSinceMs,
+                              uint32_t nowMs) {
+  shiftTimer(&s.lastLeak, pausedMs, pausedSinceMs, nowMs);
+  shiftTimer(&s.lastMove, pausedMs, pausedSinceMs, nowMs);
+  shiftTimer(&s.lastSputter, pausedMs, pausedSinceMs, nowMs);
+  shiftTimer(&s.lastBlink, pausedMs, pausedSinceMs, nowMs);
+  shiftTimer(&s.lastToggle, pausedMs, pausedSinceMs, nowMs);
+  shiftTimer(&s.lastShow, pausedMs, pausedSinceMs, nowMs);
+}
+
 static void carbideFlame(Adafruit_NeoPixel &strip, uint8_t bri) {
   for (int i = 0; i < (int)strip.numPixels(); ++i) {
     int flameBrightness = random(200, 255);

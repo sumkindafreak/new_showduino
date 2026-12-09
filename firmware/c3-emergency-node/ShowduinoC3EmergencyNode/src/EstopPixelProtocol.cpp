@@ -88,6 +88,23 @@ bool estopPixelProtocolApply(const char *command, uint32_t sequence) {
 
   const ShowduinoPixelCmd cmd = showduino_pixel_classify_command(work);
 
+  // Round-2: the safety line never pauses. Refuse a show-clock PAUSE
+  // aimed at it (P4 never sends one — this guards a sender bug).
+  if (strstr(work, "SHOW:PAUSE:") != nullptr) {
+    report("PIXEL:SHOW:PAUSE:REJECTED:SAFETY_LINE", sequence);
+    return true;
+  }
+  // Round-3 (AUD-H24): RESUME / CLOCK are no-ops here — the line
+  // never pauses, so there is nothing to resume, and CLOCK is silent
+  // on success everywhere. Accept them silently instead of letting
+  // them fall through to the command parser as PIXEL:FAILED noise:
+  // the P4 broadcasts PIXEL:SHOW:* to every known online pixel node,
+  // safety line included.
+  if (strstr(work, "SHOW:RESUME:") != nullptr ||
+      strstr(work, "SHOW:CLOCK:") != nullptr) {
+    return true;
+  }
+
   if (cmd == SHOWDUINO_PIXEL_CMD_OWN_GRANT) {
     const bool entered = !sShowOwned;
     sShowOwned = true;

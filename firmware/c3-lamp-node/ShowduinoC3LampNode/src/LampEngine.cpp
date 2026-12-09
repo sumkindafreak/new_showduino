@@ -10,6 +10,18 @@ static Adafruit_NeoPixel sStrip(
 static bool sReady = false;
 static bool sEmergency = false;
 static bool sActive = false;
+// Round-2 pause/resume: while show-paused the service holds the last
+// frame (no flame step). On resume sLastTick re-bases so the next
+// step fires on schedule.
+// Round-3 (AUD-H24): the flame phase is continuous across a pause.
+// The per-tick phase state in LampEffects never advances while paused
+// (no ticks run), and lampEffectsOnShowResumed shifts the wall-clock
+// step timers by the paused duration, so no gated step fires early on
+// resume. Before this the timers were left at their pre-pause wall
+// values, so the first step after a resume fired immediately — the
+// flame visibly jumped one step.
+static bool sShowPaused = false;
+static uint32_t sPausedSinceMs = 0;
 static uint8_t sBri = SHOWDUINO_LAMP_DEFAULT_BRIGHTNESS;
 static ShowduinoLampFx sFx = SHOWDUINO_LAMP_FX_CARBIDE_FLAME;
 static uint8_t sSpeed = 50;
@@ -44,6 +56,7 @@ static uint16_t intervalMs() {
 
 void lampEngineService() {
   if (!sReady) return;
+  if (sShowPaused) return;  // Round-2 pause/resume: hold the last frame.
   const uint32_t now = millis();
   if (sEmergency) {
     if (now - sLastTick < 80) return;
@@ -107,6 +120,9 @@ bool lampEngineActive() { return sActive && !sEmergency; }
 
 void lampEngineOnEmergency(bool active) {
   sEmergency = active;
+  // Emergency overrides a show pause (the white override / cleared
+  // OFF state is what shows, never a frozen flame frame).
+  sShowPaused = false;
   if (active) {
     sActive = false;
     for (uint16_t i = 0; i < sStrip.numPixels(); ++i) {
@@ -120,6 +136,29 @@ void lampEngineOnEmergency(bool active) {
 }
 
 bool lampEngineEmergency() { return sEmergency; }
+
+// Round-2 pause/resume: freeze the flame frame while paused; resume
+// re-bases the step timer so the next step fires on schedule.
+// Round-3 (AUD-H24): resume also shifts the LampEffects step timers
+// by the paused duration, so the flame continues from its exact frozen
+// phase instead of firing one step early.
+bool lampEngineOnShowPaused(uint32_t nowMs) {
+  if (sEmergency || sShowPaused) return false;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+  return true;
+}
+bool lampEngineOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return false;
+  const uint32_t pausedMs = nowMs - sPausedSinceMs;
+  sShowPaused = false;
+  sLastTick = nowMs;
+  if (pausedMs != 0) {
+    lampEffectsOnShowResumed(pausedMs, sPausedSinceMs, nowMs);
+  }
+  return true;
+}
+bool lampEngineShowPaused() { return sShowPaused; }
 
 void lampEngineTest() {
   if (sEmergency) return;

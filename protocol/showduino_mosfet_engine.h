@@ -28,6 +28,10 @@ typedef struct ShowduinoMosfetChannel {
   uint32_t fadeStartMs;
   uint32_t fadeDurMs;
   uint32_t pulseDeadlineMs;
+  /* Round-3 (AUD-H24): wall time the current pulse started, so a
+     pulse that began during a show pause can be re-anchored on resume
+     instead of shifted past nowMs. */
+  uint32_t pulseStartMs;
   ShowduinoMosfetChMode mode;
   uint8_t active;
 } ShowduinoMosfetChannel;
@@ -37,6 +41,15 @@ typedef void (*ShowduinoMosfetWriteFn)(uint8_t channelIndex0, uint8_t levelPct);
 typedef struct ShowduinoMosfetEngine {
   ShowduinoMosfetChannel ch[SHOWDUINO_MOSFET_OUT_COUNT];
   ShowduinoMosfetWriteFn writeFn;
+  // Round-2 pause/resume: while showPaused, tick() is a no-op and the
+  // fade/pulse deadlines are shifted on resume, so a fade continues
+  // from its frozen level and a pulse does not expire mid-pause.
+  // Round-3 (AUD-H24): a fade/pulse that *started during* the pause
+  // is re-anchored at the resume instead (see resume()), so a boundary
+  // cue that arrived after SHOW:PAUSE runs its full duration from
+  // there rather than completing instantly.
+  uint8_t showPaused;
+  uint32_t pausedSinceMs;
 } ShowduinoMosfetEngine;
 
 static inline void showduino_mosfet_engine_write(ShowduinoMosfetEngine *e,
@@ -70,6 +83,7 @@ static inline void showduino_mosfet_engine_all_off(ShowduinoMosfetEngine *e,
     e->ch[i].fadeStartMs = 0;
     e->ch[i].fadeDurMs = 0;
     e->ch[i].pulseDeadlineMs = 0;
+    e->ch[i].pulseStartMs = 0;
     showduino_mosfet_engine_write(e, i, 0);
   }
 }
@@ -87,6 +101,7 @@ static inline int showduino_mosfet_engine_set_level(ShowduinoMosfetEngine *e,
   e->ch[idx].target = level;
   e->ch[idx].fadeDurMs = 0;
   e->ch[idx].pulseDeadlineMs = 0;
+  e->ch[idx].pulseStartMs = 0;
   showduino_mosfet_engine_write(e, idx, level);
   return 1;
 }
@@ -115,6 +130,7 @@ static inline int showduino_mosfet_engine_pulse(ShowduinoMosfetEngine *e,
   idx = (uint8_t)(channel1to4 - 1u);
   e->ch[idx].mode = SHOWDUINO_MOSFET_MODE_PULSE;
   e->ch[idx].target = level;
+  e->ch[idx].pulseStartMs = nowMs;
   e->ch[idx].pulseDeadlineMs = nowMs + durationMs;
   e->ch[idx].fadeDurMs = 0;
   showduino_mosfet_engine_write(e, idx, level);
@@ -139,6 +155,7 @@ static inline int showduino_mosfet_engine_fade(ShowduinoMosfetEngine *e,
   e->ch[idx].fadeStartMs = nowMs;
   e->ch[idx].fadeDurMs = durationMs;
   e->ch[idx].pulseDeadlineMs = 0;
+  e->ch[idx].pulseStartMs = 0;
   if (durationMs == 0) {
     showduino_mosfet_engine_write(e, idx, level);
     e->ch[idx].mode = level ? SHOWDUINO_MOSFET_MODE_HOLD : SHOWDUINO_MOSFET_MODE_OFF;
@@ -149,13 +166,14 @@ static inline int showduino_mosfet_engine_fade(ShowduinoMosfetEngine *e,
 static inline void showduino_mosfet_engine_tick(ShowduinoMosfetEngine *e,
                                                 uint32_t nowMs) {
   uint8_t i;
-  if (!e) return;
+  if (!e || e->showPaused) return;
   for (i = 0; i < SHOWDUINO_MOSFET_OUT_COUNT; ++i) {
     ShowduinoMosfetChannel *c = &e->ch[i];
     if (c->mode == SHOWDUINO_MOSFET_MODE_PULSE) {
       if ((int32_t)(nowMs - c->pulseDeadlineMs) >= 0) {
         c->mode = SHOWDUINO_MOSFET_MODE_OFF;
         c->pulseDeadlineMs = 0;
+        c->pulseStartMs = 0;
         showduino_mosfet_engine_write(e, i, 0);
       }
     } else if (c->mode == SHOWDUINO_MOSFET_MODE_FADE) {
@@ -180,6 +198,57 @@ static inline void showduino_mosfet_engine_tick(ShowduinoMosfetEngine *e,
       }
     }
   }
+}
+
+static inline void showduino_mosfet_engine_pause(ShowduinoMosfetEngine *e,
+                                                 uint32_t nowMs) {
+  if (!e || e->showPaused) return;
+  e->showPaused = 1;
+  e->pausedSinceMs = nowMs;
+}
+
+static inline void showduino_mosfet_engine_resume(ShowduinoMosfetEngine *e,
+                                                  uint32_t nowMs) {
+  uint8_t i;
+  uint32_t pausedMs;
+  uint32_t pausedSinceMs;
+  if (!e || !e->showPaused) return;
+  pausedMs = nowMs - e->pausedSinceMs;
+  pausedSinceMs = e->pausedSinceMs;
+  e->showPaused = 0;
+  if (pausedMs == 0) return;
+  for (i = 0; i < SHOWDUINO_MOSFET_OUT_COUNT; ++i) {
+    ShowduinoMosfetChannel *c = &e->ch[i];
+    if (c->mode == SHOWDUINO_MOSFET_MODE_FADE && c->fadeDurMs) {
+      // Round-3 (AUD-H24): a fade started during the pause (a boundary
+      // cue that arrived after SHOW:PAUSE) never ran while paused, so
+      // shifting its start past nowMs would make its elapsed time
+      // underflow and the fade complete instantly on resume. Re-anchor
+      // it at the resume instead: it runs its full duration from there.
+      if (c->fadeStartMs >= pausedSinceMs) {
+        c->fadeStartMs = nowMs;
+      } else {
+        c->fadeStartMs += pausedMs;
+      }
+    }
+    if (c->mode == SHOWDUINO_MOSFET_MODE_PULSE && c->pulseDeadlineMs) {
+      // Same rule for pulses: one started during the pause keeps its
+      // full duration from the resume instead of expiring early (or,
+      // before pulseStartMs existed, running long by the arrival gap).
+      if (c->pulseStartMs >= pausedSinceMs) {
+        c->pulseDeadlineMs =
+            nowMs + (c->pulseDeadlineMs - c->pulseStartMs);
+        c->pulseStartMs = nowMs;
+      } else {
+        c->pulseDeadlineMs += pausedMs;
+      }
+    }
+  }
+}
+
+static inline int showduino_mosfet_engine_show_paused(
+    const ShowduinoMosfetEngine *e) {
+  return e ? (int)e->showPaused : 0;
 }
 
 static inline void showduino_mosfet_engine_levels(const ShowduinoMosfetEngine *e,

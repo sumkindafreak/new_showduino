@@ -45,7 +45,12 @@ AUTHORING_REPO = "sumkindafreak/showduino.com"
 AUTHORING_REF = os.environ.get("SHOWDUINO_AUTHORING_REF", "main")
 AUTHORING_ROOT = os.environ.get("SHOWDUINO_AUTHORING_ROOT", "").strip()
 AUTHORING_COMMIT_OVERRIDE = os.environ.get("SHOWDUINO_AUTHORING_COMMIT", "").strip()
-AUTHORING_DYNAMIC_FILES = ("css/studio-mobile-v4.css",)
+# No dynamic authoring files: css/studio-mobile-v4.css used to be
+# force-included here, but nothing loads it — studio-mobile.js loads
+# css/studio-mobile-simple.css (stage-green) instead, and the v4 sheet
+# is only referenced by this tuple. It was removed in Round 3 so the
+# bundle no longer ships a dead teal stylesheet. If a script ever loads
+# an authoring file at runtime again, re-add a tuple here listing it.
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -303,9 +308,6 @@ def build_authoring_records() -> tuple[list[tuple[str, str, bytes]], str, list[s
         clean = ref.split("?", 1)[0].split("#", 1)[0].lstrip("/")
         if clean and clean not in source_paths:
             source_paths.append(clean)
-    for path in AUTHORING_DYNAMIC_FILES:
-        if path not in source_paths:
-            source_paths.append(path)
     for path in list_overlay_files():
         if path == "studio.html":
             continue

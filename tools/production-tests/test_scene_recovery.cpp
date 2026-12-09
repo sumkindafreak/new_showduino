@@ -41,7 +41,10 @@ int main(){
  uint32_t beforeEmergency=owner.rt.revision;
  gShowduinoTestMillis=500;owner.onEmergencyStop(500,&legacy);
  assert(!owner.handleStartScene(1000,500,&legacy,owner.sceneFingerprint(),owner.rt.revision));
- owner.onEmergencyCleared(500,&legacy);assert(owner.rt.state==SHOW_STATE_PAUSED);
+ // Round 3: the emergency invalidated the running performance, so the
+ // clear returns to safe IDLE (never a resumable PAUSED) — a scene
+ // start from IDLE is still a deliberate fresh start.
+ owner.onEmergencyCleared(500,&legacy);assert(owner.rt.state==SHOW_STATE_IDLE);
  owner.service(500,&legacy);assert(fired==2); // clear never starts playback
  assert(!owner.handleStartScene(1000,500,&legacy,owner.sceneFingerprint(),beforeEmergency)); // reject delayed pre-emergency requests
  legacy.emergency=EmergencyState::Active;assert(!owner.handleStartScene(1000,500,&legacy,owner.sceneFingerprint(),owner.rt.revision));
@@ -54,6 +57,16 @@ int main(){
  owner.onEmergencyCleared(750,&legacy);assert(fired==5); // repeated safety clear no dispatch
  assert(owner.handleStop(750,&legacy));assert(owner.handleStartScene(0,750,&legacy,owner.sceneFingerprint(),owner.rt.revision));
  owner.service(750,&legacy);assert(fired==7);
+ // Round 3: a scene start is a deliberate fresh start — it clears the
+ // emergency invalidation, so a later pause/resume works normally.
+ owner.onEmergencyStop(750,&legacy);
+ owner.onEmergencyCleared(750,&legacy);assert(owner.rt.state==SHOW_STATE_IDLE);
+ assert(owner.performanceInvalidatedByEmergency());
+ assert(owner.handleStartScene(0,750,&legacy,owner.sceneFingerprint(),owner.rt.revision));
+ assert(!owner.performanceInvalidatedByEmergency());
+ assert(owner.handlePause(750,&legacy));
+ assert(owner.handleResume(750,&legacy));
+ owner.handleStop(750,&legacy);
  // Run every actual story checkpoint through the authoritative timeline owner.
  std::ifstream input("examples/productions/time-machine-first-journey.shdo");
  std::string document((std::istreambuf_iterator<char>(input)),{});assert(!document.empty());

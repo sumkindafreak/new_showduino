@@ -145,6 +145,14 @@
  * Release does not clear. The physical button never clears Emergency.
  * A continuous hold of SHOWDUINO_ESTOP_LOCATE_HOLD_MS requests Director Locate
  * once per press. Clearance is a Director request/confirm handshake.
+ *
+ * PINNED (Toby, 2026-12-07): the installed GPIO25 wiring is a MOMENTARY
+ * NORMALLY-OPEN push button (momentary active-LOW). It is NOT a
+ * normally-closed loop. Do NOT change SHOWDUINO_ESTOP_ASSERTED_LEVEL to
+ * HIGH and do NOT reword this input as an NC loop: with a momentary NO
+ * button fitted, NC-loop firmware would sit in permanent emergency.
+ * Any move to an NC loop needs the wiring replaced first plus bench gate
+ * B-EMG-NC-2. Pin stays GPIO25.
  */
 #ifndef SHOWDUINO_ESTOP_GPIO
 #define SHOWDUINO_ESTOP_GPIO           25

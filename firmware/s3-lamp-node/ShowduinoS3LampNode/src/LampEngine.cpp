@@ -23,6 +23,26 @@ static float sLevel[SHOWDUINO_LAMP_PIXEL_COUNT];
 static float sTarget[SHOWDUINO_LAMP_PIXEL_COUNT];
 static uint32_t sWalk[SHOWDUINO_LAMP_PIXEL_COUNT];
 static bool sEmergency = false;
+// Round-2 pause/resume: while show-paused the service holds the last
+// frame (the carbide machine is not advanced).
+// Round-3 (AUD-H24): the flame phase is continuous across a pause.
+// The carbide machine and every flame render step used to run on wall
+// `millis()`, so on resume the machine's elapsed time jumped by the
+// paused duration (ignition / extinguish phases skipped ahead) and the
+// absolute-time flame functions (stepOrganic's sin drift and hash
+// walk, renderCatch's flutter, renderCompat's phase) jumped to a
+// different point in their cycles. The engine now runs on a flame
+// clock — wall time minus all time spent paused — so every flame
+// timer, the machine's enteredMs/nowMs and the render phases freeze
+// during a pause and continue exactly where they stopped.
+static bool sShowPaused = false;
+static uint32_t sPausedTotalMs = 0;   // wall ms spent paused, all pauses
+static uint32_t sPausedSinceMs = 0;   // wall ms the current pause began
+
+// Lamp-local time: advances with the wall clock except while the show
+// is paused. Every flame timer and the carbide machine run on this, so
+// a pause freezes the flame phase instead of skipping it.
+static uint32_t lampFlameNow() { return millis() - sPausedTotalMs; }
 static uint8_t sBri = SHOWDUINO_LAMP_DEFAULT_BRIGHTNESS;
 static uint8_t sR = 255, sG = 180, sB = 40;
 static uint8_t sSpeed = 50;
@@ -346,7 +366,13 @@ void lampEngineBlackoutEarly() {
 
 void lampEngineBegin() {
   applyTuneLocked();
-  showduino_carbide_reset(&sMach, millis());
+  // A fresh engine start has no pause history: the flame clock starts
+  // at wall time (sPausedTotalMs = 0) and the engine is not paused.
+  // (Begin runs at boot; a re-init must not inherit a stale pause.)
+  sPausedTotalMs = 0;
+  sPausedSinceMs = 0;
+  sShowPaused = false;
+  showduino_carbide_reset(&sMach, lampFlameNow());
   sBri = lampConfigBrightness();
   sEmergency = false;
   sCompat = false;
@@ -356,7 +382,7 @@ void lampEngineBegin() {
   sLastSound = SHOWDUINO_LAMP_SND_NONE;
   sLastState = SHOWDUINO_CARBIDE_OFF;
   sVisual = SHOWDUINO_CARBIDE_VIS_BLACK;
-  resetFlameWalk(millis());
+  resetFlameWalk(lampFlameNow());
   ensureStrip();
   clearScratch();
   if (sStrip) {
@@ -373,7 +399,15 @@ void lampEngineApplyTune() {
 }
 
 void lampEngineService() {
-  const uint32_t now = millis();
+  // Round-2 pause/resume: hold the last frame (do not advance the
+  // carbide machine). Emergency clears the pause in onEmergency, so
+  // a paused service never masks the emergency render.
+  // Round-3 (AUD-H24): `now` is the flame clock, not wall millis(),
+  // so every timer below — the machine's nowMs, the 25 ms tick, the
+  // recover/identify/jewel-test deadlines and the render phases —
+  // freezes during a pause and continues from the frozen point.
+  if (sShowPaused) return;
+  const uint32_t now = lampFlameNow();
   sMach.nowMs = now;
   if (sJewelTestStep >= 0) {
     if ((int32_t)(now - sJewelTestUntil) >= 0) {
@@ -478,7 +512,7 @@ void lampEngineApplyEvent(ShowduinoCarbideEvent ev) {
   if (sEmergency && ev != SHOWDUINO_CARBIDE_EV_FORCE_OFF) return;
   sCompat = false;
   lampEngineStopIdentify();
-  sMach.nowMs = millis();
+  sMach.nowMs = lampFlameNow();
   if (ev == SHOWDUINO_CARBIDE_EV_IGNITE) resetFlameWalk(sMach.nowMs);
   showduino_carbide_apply(&sMach, ev, &sCfg);
   switch (sMach.state) {
@@ -596,6 +630,8 @@ bool lampEngineFlameLit() {
 
 void lampEngineOnEmergency(bool active) {
   sEmergency = active;
+  // Emergency overrides a show pause.
+  sShowPaused = false;
   sIdentify = -1;
   sJewelTestStep = -1;
   sBlowStress = 0;
@@ -618,6 +654,30 @@ void lampEngineOnEmergency(bool active) {
 
 bool lampEngineEmergency() { return sEmergency; }
 
+// Round-2 pause/resume: freeze the flame frame while paused; resume
+// re-bases the machine clock so the next tick fires on schedule.
+// Round-3 (AUD-H24): the re-base is the flame clock. On pause the
+// wall time is recorded; on resume the paused wall duration joins
+// sPausedTotalMs, so lampFlameNow() — and with it the machine's
+// enteredMs/nowMs, the render phases and every deadline — continues
+// from the frozen value instead of jumping ahead by the pause. The
+// machine's enteredMs needs no separate shift: every entry stamps
+// m->nowMs, which is always flame time.
+bool lampEngineOnShowPaused(uint32_t nowMs) {
+  if (sEmergency || sShowPaused) return false;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+  return true;
+}
+bool lampEngineOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return false;
+  sShowPaused = false;
+  sPausedTotalMs += nowMs - sPausedSinceMs;
+  sMach.nowMs = lampFlameNow();
+  return true;
+}
+bool lampEngineShowPaused() { return sShowPaused; }
+
 void lampEngineFill(uint8_t r, uint8_t g, uint8_t b) {
   for (uint8_t i = 0; i < SHOWDUINO_LAMP_PIXEL_COUNT; i++) {
     putRaw(i, scale(r, sBri), scale(g, sBri), scale(b, sBri));
@@ -632,7 +692,7 @@ bool lampEngineStartJewelTest() {
   sCompat = false;
   showduino_carbide_apply(&sMach, SHOWDUINO_CARBIDE_EV_FORCE_OFF, &sCfg);
   sJewelTestStep = 0;
-  sJewelTestUntil = millis() + 180UL;
+  sJewelTestUntil = lampFlameNow() + 180UL;
   lampEngineFill(255, 0, 0);
   Serial.println("[LAMP] JEWEL TEST R-G-B-W-OFF");
   return true;
@@ -648,7 +708,7 @@ void lampEngineRunBootCommission() {
 bool lampEngineStartIdentify() {
   if (sEmergency) return false;
   sIdentify = 0;
-  sIdentifyUntil = millis() + (SHOWDUINO_CARBIDE_IDENTIFY_DWELL_MS * 7u);
+  sIdentifyUntil = lampFlameNow() + (SHOWDUINO_CARBIDE_IDENTIFY_DWELL_MS * 7u);
   sVisual = SHOWDUINO_CARBIDE_VIS_IDENTIFY;
   Serial.println("[LAMP] PIXEL IDENTIFY 0");
   renderIdentify();

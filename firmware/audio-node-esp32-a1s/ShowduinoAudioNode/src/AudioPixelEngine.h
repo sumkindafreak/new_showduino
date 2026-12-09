@@ -21,6 +21,11 @@ void audioPixelEngineApplyPersisted();
 void audioPixelEngineService();
 void audioPixelEngineBlackout();
 void audioPixelEngineOnEmergency(bool active);
+// Round-3 (AUD-H24): show pause/resume — freeze the pixel engine on
+// PIXEL:SHOW:PAUSE and continue from the frozen frame on RESUME.
+bool audioPixelEngineOnShowPaused(uint32_t nowMs);
+bool audioPixelEngineOnShowResumed(uint32_t nowMs);
+bool audioPixelEngineShowPaused();
 bool audioPixelEngineReady();
 bool audioPixelEngineEmergency();
 bool audioPixelEngineLocateActive();

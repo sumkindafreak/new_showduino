@@ -21,8 +21,76 @@ struct ShowRuntimeOwner {
   ShowRuntimeSendFn sendFn = nullptr;
   uint32_t lastBroadcastMs = 0;
   bool tlLoadOpen = false;
+  // AUD-M09: a failed or aborted timeline load used to leave no trace —
+  // the next START just ran the previous production (or nothing) with no
+  // indication the upload had failed. tlLoadFailed + tlLoadFailReason
+  // record the most recent failure; cleared on a new BEGIN, a successful
+  // load, or unload. This is an indication only: it never blocks START
+  // (after an abort the operator may still run the previously loaded
+  // production — the host test pins that). The reason is also written to
+  // rt.lastError (field only, no state change: setError() would move the
+  // runtime to ERROR mid-load and break the abort-then-start path) and
+  // to the serial log. The reason is not on the SHOW:RUNTIME wire line
+  // (showduino_show_runtime.h keeps lastError off it) or in /api/system,
+  // so surfacing it on the Director/S3 console is follow-up work.
+  bool tlLoadFailed = false;
+  char tlLoadFailReason[48] = {};
+  // AUD-M09: set when a cue is rejected mid-load. A load that commits
+  // after dropping a cue still reports the failure — the show would
+  // otherwise run short one cue with no indication.
+  bool tlLoadCueRejected = false;
+  bool timelineLoadFailed() const { return tlLoadFailed; }
+  const char *timelineLoadFailReason() const { return tlLoadFailReason; }
+
+  void noteTimelineLoadFailed(const char *reason) {
+    tlLoadFailed = true;
+    snprintf(tlLoadFailReason, sizeof(tlLoadFailReason), "%s",
+             reason ? reason : "timeline_load_failed");
+    strncpy(rt.lastError, tlLoadFailReason, sizeof(rt.lastError) - 1);
+    rt.lastError[sizeof(rt.lastError) - 1] = '\0';
+    Serial.printf("[Runtime] timeline load failed: %s\n", tlLoadFailReason);
+  }
+
+  void clearTimelineLoadFailed() {
+    tlLoadFailed = false;
+    tlLoadFailReason[0] = '\0';
+    tlLoadCueRejected = false;
+  }
   uint16_t activeFirstCue = 0;
   uint32_t lastDependencyCheckMs = 0;
+  // AUD-C01 (repeated-node-loss piece): consecutive mid-show aborts caused
+  // by node loss. Reset when a show runs to completion; at
+  // kNodeLossEstopAfterAborts the runtime escalates to ESTOP instead of
+  // aborting again (hook wired in P4.ino). The threshold is a judgement
+  // call for Toby: 3 keeps one transient dropout from latching the whole
+  // rig, while a node that drops every show still latches ESTOP promptly.
+  static constexpr uint8_t kNodeLossEstopAfterAborts = 3;
+  uint8_t nodeLossAbortCount = 0;
+  // Round-2 pause/resume: set when ESTOP fires while the
+  // show is paused. RESUME stays rejected until a fresh start or stop
+  // clears it — an emergency clear must never resume the show.
+  bool estopInterruptedPause = false;
+  // Round-3 emergency invalidation: set when ESTOP interrupts a RUNNING
+  // or PAUSED performance. Any emergency interruption invalidates the
+  // performance — RESUME stays refused after the clear until a
+  // deliberate fresh START (handleRun) or STOP. Clearing returns the
+  // runtime to safe IDLE, never to a resumable PAUSED state. This
+  // supersedes the Round-2 pause-only latch for the show-level RESUME
+  // decision; estopInterruptedPause is kept for the node-level
+  // ESTOP_INTERRUPTED_PAUSE reply compatibility.
+  bool emergencyInvalidatedPerformance = false;
+  bool performanceInvalidatedByEmergency() const { return emergencyInvalidatedPerformance; }
+  // Cue indices (first 64) whose decorative failure was already
+  // reported, so the 250 ms dependency re-check does not spam the
+  // Director with the same dead pixel cue. Cues past 64 report on
+  // every scan (logged, not fatal) — the mask is a spam guard, not a
+  // correctness mechanism. (Populated by the cue-policy path when it
+  // lands; reset on fresh start/stop so a new show reports afresh.)
+  uint64_t decorativeReportedMask = 0;
+  using NodeLossEstopFn = void (*)(uint32_t nowMs);
+  NodeLossEstopFn nodeLossEstopFn = nullptr;
+  void setNodeLossEstopHook(NodeLossEstopFn fn) { nodeLossEstopFn = fn; }
+  uint8_t nodeLossAborts() const { return nodeLossAbortCount; }
   using CueReadyFn = bool (*)(const char *, char *, size_t);
   using ResetOutputsFn = void (*)(const char *);
   CueReadyFn cueReadyFn = nullptr;
@@ -148,6 +216,11 @@ struct ShowRuntimeOwner {
     if (rt.emergency || rt.state == SHOW_STATE_EMERGENCY_STOP ||
         (legacy && legacy->emergency == EmergencyState::Active) ||
         (rt.state != SHOW_STATE_RUNNING && rt.state != SHOW_STATE_PAUSED)) return false;
+    // AUD-C01: count node-delivery aborts. At the threshold the abort below
+    // still happens first (existing behaviour, unchanged); the runtime then
+    // escalates to ESTOP through the hook instead of aborting again.
+    const bool nodeLoss = isNodeLossAbort(reason);
+    if (nodeLoss) ++nodeLossAbortCount;
     timeline.Stop();
     syncFromTimeline();
     resetOutputs("CUE_DELIVERY_FAILED");
@@ -159,12 +232,28 @@ struct ShowRuntimeOwner {
       snprintf(line, sizeof(line), "SHOW:FAILED:%s", reason ? reason : "CUE_DELIVERY");
       sendFn(line);
     }
+    if (nodeLoss && nodeLossAbortCount >= kNodeLossEstopAfterAborts && nodeLossEstopFn) {
+      nodeLossAbortCount = 0;
+      Serial.printf("[SHOW] Repeated node loss (%u aborts) — escalating to ESTOP\n",
+                    (unsigned)kNodeLossEstopAfterAborts);
+      nodeLossEstopFn(nowMs);
+    }
     return true;
+  }
+
+  static bool isNodeLossAbort(const char *reason) {
+    if (!reason) return false;
+    if (strncmp(reason, "NODE_NOT_READY", 14) == 0) return true;
+    return strcmp(reason, "AUDIO_CUE_REJECTED") == 0 ||
+           strcmp(reason, "AUDIO_EXECUTION_UNVERIFIED") == 0;
   }
 
   void onFinished() {
     uint32_t now = millis();
     syncFromTimeline();
+    // A show that ran to completion proves the nodes stayed up: the
+    // repeated-node-loss streak resets (AUD-C01).
+    nodeLossAbortCount = 0;
     resetOutputs("SHOW_FINISHED");
     if (transitionLogged(SHOW_STATE_FINISHED, now)) {
       Serial.println("[SHOW] COMPLETE");
@@ -225,6 +314,7 @@ struct ShowRuntimeOwner {
     rt.lastError[0] = '\0';
     rt.aborted = 0;
     tlLoadOpen = false;
+    clearTimelineLoadFailed();
     if (rt.state == SHOW_STATE_FINISHED || rt.state == SHOW_STATE_ERROR ||
         rt.state == SHOW_STATE_SHOW_LOADED) {
       transitionLogged(SHOW_STATE_IDLE, nowMs);
@@ -239,16 +329,27 @@ struct ShowRuntimeOwner {
         rt.state == SHOW_STATE_EMERGENCY_STOP || rt.emergency) return false;
     if (!timeline.BeginMemoryLoad()) return false;
     tlLoadOpen = true;
+    clearTimelineLoadFailed();
+    rt.lastError[0] = '\0';
     if (emitAck && sendFn) sendFn("ACK:SHOW:TL:BEGIN");
     return true;
   }
 
   bool handleTlCue(uint32_t timeMs, const char *cmd) {
     if (!tlLoadOpen) return false;
-    return timeline.AddMemoryCue(timeMs, cmd);
+    if (!timeline.AddMemoryCue(timeMs, cmd)) {
+      // AUD-M09: a cue the staging buffer refuses (over-long, control
+      // character, exact duplicate — AUD-M04) is a failed load, not a
+      // silent skip. Record it; the load may still commit its good cues.
+      tlLoadCueRejected = true;
+      noteTimelineLoadFailed("timeline_cue_rejected");
+      return false;
+    }
+    return true;
   }
 
   void abortTimelineLoad() {
+    if (tlLoadOpen) noteTimelineLoadFailed("timeline_load_aborted");
     timeline.AbortMemoryLoad();
     tlLoadOpen = false;
   }
@@ -262,9 +363,15 @@ struct ShowRuntimeOwner {
     tlLoadOpen = false;
     if (!timeline.EndMemoryLoad()) {
       timeline.AbortMemoryLoad();
+      // AUD-M09: the load failed (empty staging buffer) — record it
+      // instead of leaving the operator to discover it at START.
+      noteTimelineLoadFailed("timeline_load_failed");
       if (sendFn) sendFn("REJECTED:SHOW:TIMELINE_LOAD_FAILED");
       return false;
     }
+    // A load that committed after dropping a cue keeps the failure
+    // indication (reason timeline_cue_rejected); a clean load clears it.
+    if (!tlLoadCueRejected) clearTimelineLoadFailed();
     if (timeline.cueTotal() == 0) {
       setError("timeline_empty", nowMs);
       syncLegacyShow(legacy);
@@ -313,6 +420,7 @@ struct ShowRuntimeOwner {
     rt.totalCues = 0;
     rt.lastError[0] = '\0';
     rt.aborted = 0;
+    clearTimelineLoadFailed();
     if (rt.state != SHOW_STATE_IDLE) {
       if (!transitionLogged(SHOW_STATE_IDLE, nowMs)) {
         rt.state = SHOW_STATE_IDLE;
@@ -352,6 +460,15 @@ struct ShowRuntimeOwner {
     if (resume) {
       timeline.Resume();
     } else {
+      // Fresh start: clears the ESTOP-interrupted-pause latch (the
+      // operator deliberately restarted the show from the beginning).
+      estopInterruptedPause = false;
+      // Round 3: a deliberate new START is the only way back from an
+      // emergency-invalidated performance. A new performance is not
+      // aborted, even if the previous one was.
+      emergencyInvalidatedPerformance = false;
+      rt.aborted = 0;
+      decorativeReportedMask = 0;
       activeFirstCue = 0;
       lastDependencyCheckMs = nowMs;
       resetOutputs("SHOW_START");
@@ -398,6 +515,11 @@ struct ShowRuntimeOwner {
     resetOutputs("SCENE_RESTART");
     if (!timeline.StartAt(timeMs)) return false;
     rt.aborted = 0;
+    // Round 3: a scene start is a deliberate fresh start, so it clears
+    // the emergency invalidation (and the interrupted-pause latch) just
+    // like SHOW:START does — a later pause/resume works normally.
+    emergencyInvalidatedPerformance = false;
+    estopInterruptedPause = false;
     if (!transitionLogged(SHOW_STATE_RUNNING, nowMs)) {timeline.Pause();return false;}
     syncFromTimeline();syncLegacyShow(legacy);
     if(sendFn)sendFn("ACK:SHOW:SCENE_START");broadcastAll();return true;
@@ -426,6 +548,22 @@ struct ShowRuntimeOwner {
     if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
       /* Operator resume after E-stop clear path uses SHOW:RESUME once emergency flag clear */
     }
+    // Round-2 pause/resume: a pause that was active when ESTOP fired
+    // must not resume the show, even after the emergency is cleared.
+    // Only a fresh start (handleRun) or a stop clears the latch.
+    if (estopInterruptedPause) {
+      Serial.println("[SHOW] Resume rejected: pause was interrupted by ESTOP");
+      if (sendFn) sendFn("REJECTED:SHOW:ESTOP_INTERRUPTED_PAUSE");
+      return false;
+    }
+    // Round 3: ANY emergency interruption invalidates the performance.
+    // RESUME is refused after every emergency, not only after a pause
+    // was interrupted — a deliberate new START is required.
+    if (emergencyInvalidatedPerformance) {
+      Serial.println("[SHOW] Resume rejected: performance invalidated by emergency");
+      if (sendFn) sendFn("REJECTED:SHOW:EMERGENCY_INVALIDATED");
+      return false;
+    }
     if (rt.state != SHOW_STATE_PAUSED && rt.state != SHOW_STATE_EMERGENCY_STOP) {
       if (sendFn) sendFn("REJECTED:SHOW:INVALID_TRANSITION");
       return false;
@@ -453,6 +591,16 @@ struct ShowRuntimeOwner {
         (legacy && legacy->emergency == EmergencyState::Active);
 
     timeline.Stop();
+    // A stop is a deliberate end: it clears the ESTOP-interrupted-pause
+    // latch (the next show starts fresh from handleRun).
+    estopInterruptedPause = false;
+    // Round 3: a deliberate STOP ends an emergency-invalidated
+    // performance — but only once the emergency itself is cleared. A
+    // STOP taken during the emergency keeps the invalidation so the
+    // clear still lands the runtime in safe IDLE (onEmergencyCleared);
+    // a normal STOP clears it immediately.
+    if (!abortFromEstop) emergencyInvalidatedPerformance = false;
+    decorativeReportedMask = 0;
     syncFromTimeline();
     rt.aborted = (rt.state == SHOW_STATE_RUNNING || rt.state == SHOW_STATE_PAUSED ||
                   rt.state == SHOW_STATE_EMERGENCY_STOP) ? 1 : 0;
@@ -490,8 +638,28 @@ struct ShowRuntimeOwner {
 
   void onEmergencyStop(uint32_t nowMs, ShowEngineState *legacy) {
     /* Preserve cue + elapsed — pause only. Safety routing stays in .ino. */
-    if (timeline.state() == TimelinePlayState::Running) {
+    // Round-2 pause/resume: only a pause that was ALREADY active when
+    // ESTOP fired latches RESUME off. A running show paused by the
+    // ESTOP itself keeps the existing recovery path (clear, then the
+    // operator resumes deliberately). onEmergencyCleared deliberately
+    // does NOT clear the latch.
+    //
+    // Round 3 supersedes that recovery path: ANY emergency that
+    // interrupts an active performance (running or paused) invalidates
+    // the performance. RESUME stays refused after the clear; only a
+    // deliberate new START runs it again. The invalidation flag below
+    // is what handleResume() and onEmergencyCleared() enforce.
+    const bool wasPaused = timeline.state() == TimelinePlayState::Paused;
+    const bool wasRunning = timeline.state() == TimelinePlayState::Running;
+    if (wasRunning) {
       timeline.Pause();
+    }
+    if (wasPaused) {
+      estopInterruptedPause = true;
+    }
+    if (wasRunning || wasPaused) {
+      emergencyInvalidatedPerformance = true;
+      rt.aborted = 1; /* the performance did not complete; see SHOW:RUNTIME flags */
     }
     if (legacy) legacy->emergency = EmergencyState::Active;
     syncFromTimeline();
@@ -501,12 +669,21 @@ struct ShowRuntimeOwner {
   }
 
   void onEmergencyCleared(uint32_t nowMs, ShowEngineState *legacy) {
-    /* Mid-show E-stop left the timeline Paused → stay PAUSED (operator RESUME).
-       E-stop with no active playback → IDLE / SHOW_LOADED so Director can leave safe mode.
+    /* Round 3: an emergency-invalidated performance is dead. Clearing
+       returns the runtime to safe IDLE with the frozen timeline
+       stopped — never to a resumable PAUSED state. The loaded
+       production stays loaded (cues + name intact) so a deliberate
+       new START can run it from the beginning; RESUME stays refused
+       (handleResume) until that fresh START or a STOP.
+       E-stop with no active playback keeps the previous behaviour:
+       IDLE / SHOW_LOADED so Director can leave safe mode.
        Must actually leave EMERGENCY_STOP or Director re-locks from the runtime mirror. */
     if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
       ShowState target = SHOW_STATE_IDLE;
-      if (timeline.state() == TimelinePlayState::Paused) {
+      if (emergencyInvalidatedPerformance) {
+        timeline.Stop();
+        target = SHOW_STATE_IDLE;
+      } else if (timeline.state() == TimelinePlayState::Paused) {
         target = SHOW_STATE_PAUSED;
       } else if (rt.showName[0] && (rt.totalCues > 0 || rt.loaded)) {
         target = SHOW_STATE_SHOW_LOADED;

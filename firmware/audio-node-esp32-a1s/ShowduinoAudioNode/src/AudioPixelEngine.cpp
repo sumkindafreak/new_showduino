@@ -17,6 +17,14 @@ static bool sReady = false;
 static bool sEmergency = false;
 static bool sTestActive = false;
 static bool sLocateActive = false;
+// Round-3 (AUD-H24): show pause. While paused the service holds the
+// last frame — the segment clocks do not advance — and on resume every
+// clock shifts by the paused duration, mirroring the shared C3 pixel
+// engine (ShowduinoPixelEngine.cpp). Before this the protocol only
+// recorded the show time and the engine kept rendering, so a chase,
+// fade or pulse ran on while the show was paused.
+static bool sShowPaused = false;
+static uint32_t sPausedSinceMs = 0;
 static uint8_t sTestLoggedStage = 0xFF; /* boot self-test stage-change log guard */
 static uint32_t sTestStartedMs = 0;
 static uint32_t sLocateStartedMs = 0;
@@ -548,6 +556,9 @@ void audioPixelEngineOnEmergency(bool active) {
   sEmergency = active;
   sTestActive = false;
   sLocateActive = false;
+  // Emergency overrides a show pause: the frozen frame is discarded
+  // so the white override (or the cleared OFF state) is what shows.
+  sShowPaused = false;
   if (!sReady) {
     if (sConfiguredCount == 0) {
       if (active && !wasEmergency) Serial.println("[PIXEL][ERROR] Emergency GPIO22 output unavailable: strip count is zero; configure COUNT then INIT after clear");
@@ -596,6 +607,12 @@ static void renderLocate(uint32_t now) {
 
 void audioPixelEngineService() {
   if (!sReady) return;
+  // Round-3 (AUD-H24): while show-paused the last frame is held —
+  // service returns without advancing any segment clock. Emergency
+  // still wins over a pause (audioPixelEngineOnEmergency clears the
+  // freeze), and the frame throttle below re-renders immediately on
+  // resume because sLastFrameMs predates the pause.
+  if (sShowPaused) return;
   const uint32_t now = millis();
 
   if (sEmergency) {
@@ -629,6 +646,38 @@ void audioPixelEngineService() {
 
 bool audioPixelEngineReady() { return sReady; }
 bool audioPixelEngineEmergency() { return sEmergency; }
+
+// Round-3 (AUD-H24): show pause/resume for the audio-node pixel line.
+// Pause holds the last frame (audioPixelEngineService returns early
+// while paused); resume shifts every segment clock by the paused
+// duration so fades/pulses/chases continue from the frozen point —
+// the same rule as the shared C3 pixel engine, via
+// showduinoPixelShiftSegmentForResume (a segment STARTed during the
+// pause is re-anchored at the resume, not shifted past nowMs).
+// Refused while an emergency is active — emergency white always wins.
+bool audioPixelEngineOnShowPaused(uint32_t nowMs) {
+  if (sEmergency || sShowPaused) return false;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+  return true;
+}
+bool audioPixelEngineOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return false;
+  const uint32_t pausedMs = nowMs - sPausedSinceMs;
+  const uint32_t pausedSinceMs = sPausedSinceMs;
+  sShowPaused = false;
+  if (pausedMs == 0) return true;
+  for (uint8_t i = 0; i < SHOWDUINO_PIXEL_MAX_SEGMENTS; ++i) {
+    showduinoPixelShiftSegmentForResume(&sSegments[i], pausedMs,
+                                       pausedSinceMs, nowMs);
+  }
+  sTestStartedMs = showduinoPixelShiftStartedForResume(
+      sTestStartedMs, sTestActive, pausedMs, pausedSinceMs, nowMs);
+  sLocateStartedMs = showduinoPixelShiftStartedForResume(
+      sLocateStartedMs, sLocateActive, pausedMs, pausedSinceMs, nowMs);
+  return true;
+}
+bool audioPixelEngineShowPaused() { return sShowPaused; }
 bool audioPixelEngineLocateActive() { return sLocateActive; }
 uint16_t audioPixelEngineCount() { return sCount; }
 uint16_t audioPixelEngineConfiguredCount() { return sConfiguredCount; }

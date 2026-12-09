@@ -4,6 +4,7 @@
 #include <string>
 
 #include "../../protocol/showduino_shdo.h"
+#include "../../protocol/showduino_pixel_defaults.h"
 #include "../../firmware/stage-engine-p4/ShowduinoStageEngineP4/src/ProductionFormat.h"
 
 static bool loadFile(const char *path, std::string *out) {
@@ -99,6 +100,18 @@ int main() {
   expect(shdoWriteTimelineJson(tlJson, sizeof(tlJson), cues, count) > 0, "writes timeline json");
   expect(std::strstr(manJson, "\"formatVersion\": 1") != nullptr, "manifest format v1");
   expect(std::strstr(tlJson, "INTERNAL:") != nullptr, "timeline has INTERNAL command");
+
+  // AUD-M29: an explicitly commissioned count of 1..maximum is honoured;
+  // only a missing/zero/invalid stored count falls back to the 10-pixel
+  // default. PIXEL:COUNT:3 used to light 10 pixels.
+  expect(showduino_pixel_boot_count(0, 512) == 10, "boot count: missing count defaults to 10");
+  expect(showduino_pixel_boot_count(1, 512) == 1, "boot count: an explicit 1 is honoured");
+  expect(showduino_pixel_boot_count(3, 512) == 3, "boot count: an explicit 3 is honoured");
+  expect(showduino_pixel_boot_count(9, 512) == 9, "boot count: an explicit 9 is honoured");
+  expect(showduino_pixel_boot_count(10, 512) == 10, "boot count: 10 stays 10");
+  expect(showduino_pixel_boot_count(512, 512) == 512, "boot count: the maximum is honoured");
+  expect(showduino_pixel_boot_count(513, 512) == 10, "boot count: above the maximum falls back to 10");
+  expect(showduino_pixel_boot_count(0, 5) == 5, "boot count: a maximum below 10 caps the default");
 
   // Regression: Studio writes action.value before action.params and may put
   // the clip-level params after action. Previously parsing skipped a second
@@ -485,7 +498,13 @@ int main() {
           std::strcmp(helloCues[i].command, "AUDIO:NODE:PLAY:test.wav") == 0) {
         sawPlay = true;
       }
-      if (helloCues[i].timeMs == 25000 &&
+      // AUD-§9.1 / Round 3: the clip window matches the real file —
+      // test_assets/test.wav measures exactly 4.000 s (44.1 kHz stereo
+      // 16-bit), so STOP lands at 7000 ms, not 25000 ms. The old 22000 ms
+      // window left 18 s of dead air after the file ended. (Main's
+      // compiler emits the bare AUDIO:NODE:STOP here; the Round 2
+      // tree's STOP:test.wav form is not this compiler's output.)
+      if (helloCues[i].timeMs == 7000 &&
           std::strcmp(helloCues[i].command, "AUDIO:NODE:STOP") == 0) {
         sawStop = true;
       }
@@ -501,7 +520,7 @@ int main() {
     }
     expect(sawVol, "first-audio-test emits VOLUME:80 at 3000 ms");
     expect(sawPlay, "first-audio-test emits PLAY:test.wav at 3000 ms");
-    expect(sawStop, "first-audio-test emits STOP at 25000 ms");
+    expect(sawStop, "first-audio-test emits STOP at 7000 ms");
     expect(sawEnd, "first-audio-test ends at 30000 ms");
     expect(lastMs == 30000, "first-audio-test duration is last cue at 30000 ms");
     expect(!sawPixel && !sawLamp && !sawGpio && !sawEmerg,

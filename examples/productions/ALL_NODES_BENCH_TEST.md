@@ -33,7 +33,7 @@ Use `all-nodes-bench-test.shdo` as the fixed non-DMX acceptance production.
 | 20.0 s | MOSFET-01 OUT1 pulse at 25% for 500 ms then OFF |
 | 22.0 s | COMPLETE log cue |
 
-Lamp transitions include settling time after the cold-start ignition sequence. These timings are compiled expectations, not hardware measurements. Use the persisted `.shdo` path; RAM deploy currently accepts only Pixel and Audio Node commands. The Director must report a verified load and the P4 must authorize playback. Manual node-local playback does not prove cue delivery.
+Lamp transitions include settling time after the cold-start ignition sequence. These timings are compiled expectations, not hardware measurements. Either deploy route works for this production: RAM deploy loads the timeline into P4 memory for one run, and Persist to SD writes it to `/showduino/productions/` for later `PRODUCTION:LOAD` (the file is 13,837 bytes, inside the 48 KiB persist limit). The Director must report a verified load and the P4 must authorize playback. Manual node-local playback does not prove cue delivery.
 
 ## Director ambience check
 

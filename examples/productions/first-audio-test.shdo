@@ -72,7 +72,7 @@
       "type": "audio",
       "targetDeviceId": "audio-1",
       "startMs": 3000,
-      "durationMs": 22000,
+      "durationMs": 4000,
       "enabled": true,
       "params": {
         "file": "test.wav",
@@ -84,7 +84,7 @@
         "label": "Play test.wav",
         "targetDeviceId": "audio-1",
         "delayMs": 0,
-        "durationMs": 22000,
+        "durationMs": 4000,
         "value": "test.wav",
         "params": {
           "file": "test.wav",

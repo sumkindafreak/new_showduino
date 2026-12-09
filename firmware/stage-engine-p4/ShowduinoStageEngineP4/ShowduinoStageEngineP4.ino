@@ -47,6 +47,8 @@
 #include "src/nodes/MosfetNodeLink.h"
 #include "../../../protocol/showduino_legacy_strings.h"
 #include "../../../protocol/showduino_emergency_button.h"
+#include "../../../protocol/showduino_emergency_latch.h"
+#include "src/EmergencyLatchStore.h"
 #include "../../../protocol/showduino_state_wire.h"
 #include "../../../protocol/showduino_log.h"
 #include "../../../protocol/showduino_deploy.h"
@@ -70,7 +72,9 @@ enum class EmergencySource : uint8_t {
   Remote = 0, /* Director command via Comms UART */
   Physical,
   LocalUsb,    /* USB Serial maintenance console — not GPIO25 */
-  Wireless     /* Emergency Node ESTOP:ASSERT — same global latch */
+  Wireless,    /* Emergency Node ESTOP:ASSERT — same global latch */
+  NodeLoss,    /* Repeated node loss escalated to ESTOP (AUD-C01) */
+  Restored     /* Latch restored from NVS after reboot/power cycle */
 };
 
 enum class CommandSource : uint8_t {
@@ -96,8 +100,12 @@ static bool sProductionStoreReady = false;
 static uint32_t sProductionStoreRetryMs = 0;
 
 bool emergencyLocked = false;
+/* F-02: the emergency latch persists across P4 reboots and power
+ * cycles (NVS, namespace "emergency"). Restored in setup() before any
+ * show can start; a healthy input at boot does NOT clear it. */
+ShowduinoEmergencyLatch gEmergencyLatch;
 bool gMaintenanceMode = false;
-uint8_t gEmergencySourceId = 0; /* 0 none, 1 director/comms, 2 physical, 3 USB, 4 wireless */
+uint8_t gEmergencySourceId = 0; /* 0 none, 1 director/comms, 2 physical, 3 USB, 4 wireless, 5 repeated node loss, 6 restored from NVS */
 unsigned long lastHeartbeatMs = 0;
 
 String inputBuffer = "";
@@ -121,6 +129,17 @@ static bool physicalEstopAssertedNow() {
   /* Debounced hold check. A single noisy sample must not block Director CLEAR
    * after a momentary press that has already been released. */
   return emergencyInputLoopOpen();
+}
+
+/* One-line latch state for the console status + capabilities:
+ * ACTIVE / ACTIVE(restored) / CLEAR / CLEAR(store-fault). */
+static const char *emergencyLatchStatusText() {
+  if (showduino_emergency_latch_is_latched(&gEmergencyLatch)) {
+    return showduino_emergency_latch_was_restored(&gEmergencyLatch) ? "ACTIVE(restored)"
+                                                                    : "ACTIVE";
+  }
+  return showduino_emergency_latch_store_fault(&gEmergencyLatch) ? "CLEAR(store-fault)"
+                                                                  : "CLEAR";
 }
 
 // -----------------------------
@@ -372,6 +391,14 @@ void triggerEmergency(EmergencySource source) {
     Serial.println("[ESTOP] Wireless Emergency Node triggered");
     Serial.printf("[ESTOP] TRIGGER source=WIRELESS gpio=%d latch=%s\n",
                   gpioRaw, already ? "ACTIVE" : "CLEAR");
+  } else if (source == EmergencySource::NodeLoss) {
+    Serial.println("[ESTOP] Repeated node loss triggered");
+    Serial.printf("[ESTOP] TRIGGER source=NODE_LOSS gpio=%d latch=%s\n",
+                  gpioRaw, already ? "ACTIVE" : "CLEAR");
+  } else if (source == EmergencySource::Restored) {
+    Serial.println("[ESTOP] Latched emergency restored from persistent store");
+    Serial.printf("[ESTOP] TRIGGER source=RESTORED gpio=%d latch=%s\n",
+                  gpioRaw, already ? "ACTIVE" : "CLEAR");
   } else {
     Serial.println("[ESTOP] Remote emergency triggered");
     Serial.printf("[ESTOP] TRIGGER source=REMOTE gpio=%d latch=%s cmd=EMERGENCY:STOP\n",
@@ -394,15 +421,27 @@ void triggerEmergency(EmergencySource source) {
   stageLogEmergency("ACTIVATE",
                     source == EmergencySource::Physical ? "source=physical" :
                     source == EmergencySource::LocalUsb ? "source=usb" :
-                    source == EmergencySource::Wireless ? "source=wireless" : "source=remote");
+                    source == EmergencySource::Wireless ? "source=wireless" :
+                    source == EmergencySource::NodeLoss ? "source=node-loss" :
+                    source == EmergencySource::Restored ? "source=restored" : "source=remote");
 
   emergencyLocked = true;
+  /* F-02: the latch persists across reboots/power cycles. A failed
+   * persist still holds the latch in RAM (the show stays stopped) but
+   * will not survive the next reboot — logged + flagged, never silent. */
+  if (!showduino_emergency_latch_assert(&gEmergencyLatch)) {
+    Serial.println("[ESTOP] WARNING: emergency latch persist failed — latch holds in RAM only");
+  }
   if (source == EmergencySource::Physical) {
     gEmergencySourceId = 2;
   } else if (source == EmergencySource::LocalUsb) {
     gEmergencySourceId = 3;
   } else if (source == EmergencySource::Wireless) {
     gEmergencySourceId = 4;
+  } else if (source == EmergencySource::NodeLoss) {
+    gEmergencySourceId = 5; /* repeated node loss (AUD-C01) */
+  } else if (source == EmergencySource::Restored) {
+    gEmergencySourceId = 6; /* latch restored from NVS after reboot */
   } else {
     gEmergencySourceId = 1; /* director / comms */
   }
@@ -475,6 +514,12 @@ static void applyEmergencyClear() {
   emergencyInputCancelClear();
   stageAudioStopEmergency();
   emergencyLocked = false;
+  /* F-02: persist the clear so a reboot does not re-assert the
+   * latch. A failed persist fails safe — the store still says latched,
+   * so the next boot re-asserts — and is logged + flagged. */
+  if (!showduino_emergency_latch_clear(&gEmergencyLatch)) {
+    Serial.println("[ESTOP] WARNING: emergency clear persist failed — a reboot will re-assert the latch");
+  }
   gEmergencySourceId = 0;
   gEngine.emergency = EmergencyState::Clear;
   showEngineBump(gEngine);
@@ -613,17 +658,19 @@ void sendCapabilities() {
   sendCommandReply("IO:READY:2");
   sendCommandReply(String("SD:") + stageStoreStateName());
   sendCommandReply(stageTimeSynced() ? "TIME:READY" : "TIME:UNSYNCED");
+  sendCommandReply(String("ESTOP:LATCH:") + emergencyLatchStatusText());
   sendCommandReply("READY");
 }
 
 static void printLocalConsoleStatus() {
   const StageAudioStatus &audio = stageAudioStatus();
   const char *prod = gRuntime.rt.showName[0] ? gRuntime.rt.showName : "(none)";
-  Serial.printf("[CONSOLE] runtime=%s production=%s emergency=%s btn=%s locate_hold=%s pending_clear=%s\n",
+  Serial.printf("[CONSOLE] runtime=%s production=%s emergency=%s btn=%s latch=%s locate_hold=%s pending_clear=%s\n",
                 showStateName(gRuntime.rt.state),
                 prod,
                 emergencyLocked ? "ACTIVE" : "CLEAR",
                 emergencyInputLoopOpen() ? "PRESSED" : "RELEASED",
+                emergencyLatchStatusText(),
                 emergencyInputLocateHoldActive() ? "YES" : "NO",
                 emergencyInputPendingClearValid(millis()) ? "YES" : "NO");
 #if SHOWDUINO_ESTOP_GPIO >= 0
@@ -1885,6 +1932,20 @@ void setup() {
   Serial.println("[ESTOP] Emergency input initialized (command path only; GPIO not assigned)");
 #endif
 
+  /* F-02: restore the persisted emergency latch before anything
+   * can start a show. A latched emergency survives reboots and power
+   * cycles; a healthy input at boot does NOT clear it. The re-assert
+   * itself happens after bootToIdle() below, once the runtime exists. */
+  {
+    const ShowduinoEmergencyLatchStore latchStore = emergencyLatchStore();
+    showduino_emergency_latch_init(&gEmergencyLatch, &latchStore);
+    if (showduino_emergency_latch_store_fault(&gEmergencyLatch)) {
+      Serial.println("[ESTOP] WARNING: emergency latch store fault — NVS record unreadable, latch treated as clear");
+    } else if (showduino_emergency_latch_was_restored(&gEmergencyLatch)) {
+      Serial.println("[ESTOP] Persisted emergency latch found — will re-assert after boot");
+    }
+  }
+
   /* Generic I/O enters explicit high-impedance safe state before SD mount. */
   showduinoIOBegin(sendToDirectorC);
 
@@ -1907,6 +1968,11 @@ void setup() {
 
   gRuntime.begin(sendToDirectorC);
   gRuntime.setOutputHooks(showCueNodeReady, showResetOutputs);
+  // AUD-C01: three consecutive mid-show aborts caused by node loss escalate
+  // to a latched ESTOP (source 5) instead of aborting the show a fourth time.
+  gRuntime.setNodeLossEstopHook([](uint32_t /* nowMs */) {
+    triggerEmergency(EmergencySource::NodeLoss);
+  });
   gRuntime.setDispatch(timelineDispatchCommand);
 
   stageAudioBegin();
@@ -1948,6 +2014,14 @@ void setup() {
   showNetworkBegin();
 
   gRuntime.bootToIdle();
+  /* F-02: a latch restored from NVS re-asserts the full emergency
+   * state (outputs, emergency pixels, Director notice) even though the
+   * button may be released now. Clearing still needs the released
+   * button + the two-stage Director confirmation. */
+  if (showduino_emergency_latch_was_restored(&gEmergencyLatch)) {
+    Serial.println("[ESTOP] Restored latched emergency from persistent store");
+    triggerEmergency(EmergencySource::Restored);
+  }
   lastHeartbeatMs = millis();
   Serial.println("[SYSTEM] Showduino ready");
   sendToDirector("BOOT:STAGE_ENGINE_READY");

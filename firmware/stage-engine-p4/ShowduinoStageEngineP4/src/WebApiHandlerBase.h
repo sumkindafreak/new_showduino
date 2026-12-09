@@ -51,6 +51,8 @@ static const char *sourceName() {
   if (gEmergencySourceId == 1) return "director";
   if (gEmergencySourceId == 3) return "usb";
   if (gEmergencySourceId == 4) return "wireless";
+  if (gEmergencySourceId == 5) return "node-loss";
+  if (gEmergencySourceId == 6) return "restored";
   return "unknown";
 }
 

@@ -84,7 +84,7 @@ Do not connect 5 V signals directly to 3.3 V logic, reverse TX/RX or reuse the P
 
 The Director uses an 800×480 RGB display and **GT911** touch. Its backlight timeout does not switch off the MCU. Avoid treating similarly named ESP32 LCD boards as pin-compatible; use the exact [Director BoardConfig](../../firmware/director-esp32-8048s050/ShowduinoDirector8048S050/BoardConfig.h).
 
-**Fixed pixels are not programmable line defaults:** Audio status indicator = 1, Director ambient = 2, MOSFET identifier = 4, a standard fitted lamp Jewel = 7. A new programmable show line defaults to **at least 10** where the device limit permits; valid larger saved counts are retained.
+**Fixed pixels are not programmable line defaults:** Audio status indicator = 1, Director ambient = 2, MOSFET identifier = 4, a standard fitted lamp Jewel = 7. A new programmable show line defaults to **10** where the device limit permits; an explicitly commissioned count of 1..maximum (e.g. `PIXEL:COUNT:3`) is honoured as-is. Only a missing, zero or invalid stored count falls back to 10 (AUD-M29).
 
 The [Build and Parts Register](SHOWDUINO_BUILD_AND_PARTS_REGISTER.md) is the place to record every fitted PCB revision, PSU, wire, pixel count and actual acceptance measurement. Do not substitute a generic product photo for your installed module.
 
