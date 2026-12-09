@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07 · **Prepared by:** handover-documentation subagent, coordinator session `bff84f5f`
 **Status:** Historical handover checklist, revised for the 2026-12-08 integration candidate. Individual earlier hardware passes are recorded separately in `docs/manual/SHOWDUINO_BENCH_RESULT_RECORD.md`; no physical pass is claimed for the new candidate. The candidate uses USB flash only, normally-open momentary GPIO25, and the persistent emergency latch. This is not a certified hardware safety circuit.
-**Source:** this checklist **reuses** the existing `~/workspace/showduino-review/BENCH_CHECKLIST.md` (Round 2) — it does not compete with it. The full Round 2 checklist (B-0, B-EMG-1–10, B-CUE-1–11, B-AUD-1–8, B-LGT-1–13, B-REP-1–7, B-S3-1–3, §7 open questions, §8 release gate) stands as written; this document consolidates it and adds the new items from the 2026-12-07 firmware/Studio reviews. Where an item below duplicates a Round 2 item, the Round 2 wording governs and the new item is marked as an addition or a gate on it.
+**Source:** this checklist **reuses** the existing `~/workspace/showduino-review/BENCH_CHECKLIST.md` (Round 2) — it does not compete with it. The full Round 2 checklist (B-0, B-EMG-1–10, B-CUE-1–11, B-AUD-1–8, B-LGT-1–13, B-REP-1–7, B-S3-1–3, §7 open questions, §8 release gate) remains the acceptance baseline except where a later explicitly approved safety rule supersedes it; this document consolidates it and adds the new items from the 2026-12-07 firmware/Studio reviews. Where an item below duplicates a Round 2 item, the Round 2 wording governs and the new item is marked as an addition or a gate on it.
 
 ## 0. What to flash / load first (unchanged from Round 2, updated SHAs)
 
@@ -36,8 +36,8 @@ The existing checklist is reproduced here in summary so this document is usable 
 | # | Test |
 |---|---|
 | B-0-1 | Back up known-good firmware/SD/NVS configuration, verify fitted board profiles and GPIO maps, disconnect real loads, then flash and test one target at a time. All intended nodes online without boot loops. |
-| B-0-2 | Use the persisted canonical `all-nodes-bench-test.shdo` with verified assets (select only fitted nodes). Time Machine uses onboard ambience, so the current legacy RAM upload intentionally does not support it. |
-| B-0-3 | Run the short acceptance production with isolated loads, once normally and once with emergency intervention, then repeat. Use the full production only after this passes. |
+| B-0-2 | Use the persisted canonical `all-nodes-bench-test.shdo` with verified assets (select only fitted nodes). Time Machine RAM upload has an outstanding onboard-ambience compilation gap; do not treat it as a passed or intentionally excluded acceptance test. Keep the original B-0-2 acceptance requirements open until resolved. |
+| B-0-3 | Run the short acceptance production with isolated loads, once normally and once with emergency intervention, then repeat. Use the full production only after this passes and the emergency gate is verified. This short run does not replace the original full-production B-0-3 acceptance requirements. |
 
 ### 2.1 Safety — first, before any live audience (audit §12.1)
 
@@ -48,7 +48,7 @@ The existing checklist is reproduced here in summary so this document is usable 
 | B-EMG-3 | Assert emergency mid-show; then two-step clear (CLEAR_REQUEST → CLEAR_CONFIRM, 12 s window), and a clear attempt while the button is still active. Timeline stops; pixels all-white (or specified override); audio stops; MOSFET off; lamp in defined emergency state; clear blocked while button active, works after release within 12 s. |
 | B-EMG-4 | Assert emergency, reboot the P4. Emergency state survives (per the WS1 decision: latch persists across reboots; healthy loop does not auto-clear); show cannot restart without a manual clear. Record the behaviour either way; a show must not restart silently out of an emergency. |
 | B-EMG-5 | Cut power to the P4 during a `.shdo` persist (between manifest and timeline writes). Old production loads, or load fails cleanly with a visible indication — never a half-written production presented as good. |
-| B-EMG-6 | Document the normally-open GPIO25 limitation: a disconnected wire cannot be detected as a press. Do not treat this as a passed fail-safe test or connect hazardous loads without separate appropriate hardware protection. |
+| B-EMG-6 | With power isolated, inspect connectors and verify switch continuity when pressed and open circuit when released. With hazardous loads disconnected, verify a real press asserts emergency. Document the normally-open GPIO25 limitation: a disconnected wire cannot be detected as a press. Do not treat this as a passed fail-safe test or connect hazardous loads without separate appropriate hardware protection. |
 | B-EMG-7 | Delete or corrupt `emergency.wav` on the P4, then assert emergency. Emergency still signalled (light/state) without the audio file. |
 | B-EMG-8 | Run a show, assert emergency while PAUSED. Clear. Try RESUME. **RESUME stays refused after the clear until a fresh show is started.** (Round 2 wording allowed clear-then-resume for a running show — that rule is **superseded** by the Round 3 rule: RESUME refused after any emergency; new START required.) |
 | B-EMG-9 | Power off the safety-critical node path (MOSFET node) mid-show so a safety cue fails. Show fails safe immediately (no retry, no 3-count wait). |

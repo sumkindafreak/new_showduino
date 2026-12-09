@@ -14,9 +14,16 @@ int main() {
   const uint32_t id = 0x12345678;
   char longest[64];
   memset(longest, 'X', 63); longest[63] = 0;
-  assert(frame(wire, sizeof(wire), 'I', id, 2047, UINT32_MAX, longest));
+  static_assert(MaxCues == 512, "V1 transfer must match SHDO cue capacity");
+  assert(frame(wire, sizeof(wire), 'B', id, MaxCues, 0, "Limit"));
+  assert(parse(wire, p) && p.value == MaxCues);
+  assert(!frame(wire, sizeof(wire), 'B', id, MaxCues + 1, 0, "Oversize"));
+  assert(!parse("SHOW:TL:B:12345678:201:Oversize", p));
+  assert(!frame(wire, sizeof(wire), 'I', id, MaxCues, 0, "PIXEL:OFF"));
+  assert(!parse("SHOW:TL:I:12345678:200:00000000:PIXEL:OFF", p));
+  assert(frame(wire, sizeof(wire), 'I', id, MaxCues - 1, UINT32_MAX, longest));
   assert(strlen(wire) == 95 && parse(wire, p));
-  assert(p.value == 2047 && p.time == UINT32_MAX && !strcmp(p.text, longest));
+  assert(p.value == MaxCues - 1 && p.time == UINT32_MAX && !strcmp(p.text, longest));
   assert(!parse("SHOW:TL:I:12345678:000:1234567x:PIXEL:OFF", p));
   assert(!parse("SHOW:TL:I:12345678:000:00000000:", p));
   assert(!parse("SHOW:TL:B:00000000:001:Name", p));

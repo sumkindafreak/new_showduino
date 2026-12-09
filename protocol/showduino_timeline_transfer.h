@@ -9,7 +9,8 @@
 // Indexed RAM upload: application ACKs are only for staging, never live effects.
 // Fixed-width hex leaves room for the complete 63-byte command in a 95-byte frame.
 namespace ShowduinoTimelineTransfer {
-constexpr uint16_t MaxCues = 2048;
+// Proposed V1 limit: match the P4 SHDO parser and Studio; reject excess, never truncate.
+constexpr uint16_t MaxCues = 512;
 constexpr uint32_t IdleTimeoutMs = 10000;
 inline bool hex(const char *p, size_t n, uint32_t &value) {
   value = 0;
