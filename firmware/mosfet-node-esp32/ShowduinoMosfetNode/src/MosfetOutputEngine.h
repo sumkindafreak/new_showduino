@@ -16,6 +16,9 @@ void mosfetOutputEngineLevels(uint8_t out[4]);
 void mosfetOutputEngineSafeGpioFirst();
 void mosfetOutputEnginePauseForControlLoss();
 void mosfetOutputEngineResumeOnGrant();
+void mosfetOutputEnginePauseForShow(uint32_t nowMs);
+void mosfetOutputEngineResumeForShow(uint32_t nowMs);
+bool mosfetOutputEngineShowPaused();
 // Shared task lock for atomic owner/output transitions inside this node.
 bool mosfetOutputStateTake();
 void mosfetOutputStateGive();
