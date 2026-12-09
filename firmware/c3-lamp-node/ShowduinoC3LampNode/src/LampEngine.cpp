@@ -10,6 +10,14 @@ static Adafruit_NeoPixel sStrip(
 static bool sReady = false;
 static bool sEmergency = false;
 static bool sActive = false;
+// Round-2 pause/resume: while show-paused the service holds the last
+// frame (no flame step). On resume sLastTick re-bases so the next
+// step fires on schedule. Limitation, documented in
+// docs/pause-resume-protocol.md: the flame's random walk is driven by
+// wall-clock `now` in lampEffectsTick, so its phase advances by the
+// paused duration on resume — the frame is frozen while paused, but
+// the flame does not continue from the exact frozen phase.
+static bool sShowPaused = false;
 static uint8_t sBri = SHOWDUINO_LAMP_DEFAULT_BRIGHTNESS;
 static ShowduinoLampFx sFx = SHOWDUINO_LAMP_FX_CARBIDE_FLAME;
 static uint8_t sSpeed = 50;
@@ -44,6 +52,7 @@ static uint16_t intervalMs() {
 
 void lampEngineService() {
   if (!sReady) return;
+  if (sShowPaused) return;  // Round-2 pause/resume: hold the last frame.
   const uint32_t now = millis();
   if (sEmergency) {
     if (now - sLastTick < 80) return;
@@ -107,6 +116,9 @@ bool lampEngineActive() { return sActive && !sEmergency; }
 
 void lampEngineOnEmergency(bool active) {
   sEmergency = active;
+  // Emergency overrides a show pause (the white override / cleared
+  // OFF state is what shows, never a frozen flame frame).
+  sShowPaused = false;
   if (active) {
     sActive = false;
     for (uint16_t i = 0; i < sStrip.numPixels(); ++i) {
@@ -120,6 +132,21 @@ void lampEngineOnEmergency(bool active) {
 }
 
 bool lampEngineEmergency() { return sEmergency; }
+
+// Round-2 pause/resume: freeze the flame frame while paused; resume
+// re-bases the step timer so the next step fires on schedule.
+bool lampEngineOnShowPaused(uint32_t /* nowMs */) {
+  if (sEmergency || sShowPaused) return false;
+  sShowPaused = true;
+  return true;
+}
+bool lampEngineOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return false;
+  sShowPaused = false;
+  sLastTick = nowMs;
+  return true;
+}
+bool lampEngineShowPaused() { return sShowPaused; }
 
 void lampEngineTest() {
   if (sEmergency) return;

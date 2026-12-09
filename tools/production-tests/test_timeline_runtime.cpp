@@ -144,9 +144,258 @@ static void testActiveFailure() {
   faultOwner = nullptr; faultLegacy = nullptr;
 }
 
+// AUD-H24: scene start replays latched state, not foreground audio or pulses.
+static char replayedCmds[16][64] = {};
+static int replayedCount = 0;
+static void recordDispatch(const char *command) {
+  if (replayedCount < 16 && command) {
+    std::strncpy(replayedCmds[replayedCount], command, sizeof(replayedCmds[0]) - 1);
+    replayedCmds[replayedCount][sizeof(replayedCmds[0]) - 1] = '\0';
+  }
+  ++replayedCount;
+}
+static bool replayedHas(const char *command) {
+  for (int i = 0; i < replayedCount && i < 16; ++i) {
+    if (std::strcmp(replayedCmds[i], command) == 0) return true;
+  }
+  return false;
+}
+static void testSceneReconstruction() {
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(reply);
+  owner.setOutputHooks(cueReady, resetOutputs);
+  owner.setDispatch(recordDispatch);
+  owner.bootToIdle();
+  audioReady = true;
+  replayedCount = 0;
+  expect(owner.handleTlBegin(false), "begin scene reconstruction timeline");
+  expect(owner.handleTlCue(0, "PIXEL:SEGMENT:0:RANGE:0:10"), "stage pixel segment");
+  expect(owner.handleTlCue(0, "PIXEL:FX:CHASE"), "stage pixel effect");
+  expect(owner.handleTlCue(0, "PIXEL:COLOR:255:0:0"), "stage pixel colour");
+  expect(owner.handleTlCue(0, "PIXEL:START"), "stage pixel start");
+  expect(owner.handleTlCue(500, "MOSFET:NODE:MOSFET-01:OUT:1:LEVEL:80"), "stage latched mosfet");
+  expect(owner.handleTlCue(1000, "AUDIO:NODE:PLAY:test.wav"), "stage foreground audio");
+  expect(owner.handleTlCue(1500, "AUDIO:NODE:VOLUME:60"), "stage audio volume");
+  expect(owner.handleTlCue(2000, "MOSFET:NODE:MOSFET-01:OUT:2:FADE:90:1000"), "stage mosfet fade");
+  expect(owner.handleTlCue(2500, "MOSFET:NODE:MOSFET-01:OUT:1:PULSE:100:500"), "stage mosfet pulse");
+  expect(owner.handleTlCue(3000, "LAMP:NODE:IGNITE"), "stage lamp ignite");
+  expect(owner.handleTlCue(3500, "INTERNAL:LOG:marker:SCENE Act Two"), "stage scene marker");
+  expect(owner.handleTlCue(4000, "INTERNAL:TEST:end"), "stage tail cue");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Scene", false), "commit scene timeline");
+  expect(owner.handleStartScene(3500, gShowduinoTestMillis, &legacy,
+                                owner.sceneFingerprint(), owner.rt.revision),
+         "scene start at marker succeeds");
+  expect(replayedCount == 8, "scene rebuild replays exactly the latched cues");
+  expect(replayedHas("PIXEL:SEGMENT:0:RANGE:0:10") && replayedHas("PIXEL:FX:CHASE") &&
+         replayedHas("PIXEL:COLOR:255:0:0") && replayedHas("PIXEL:START"),
+         "scene rebuild replays pixel segment state");
+  expect(replayedHas("MOSFET:NODE:MOSFET-01:OUT:1:LEVEL:80"),
+         "scene rebuild replays latched mosfet level");
+  expect(replayedHas("AUDIO:NODE:VOLUME:60"), "scene rebuild replays audio volume");
+  expect(replayedHas("MOSFET:NODE:MOSFET-01:OUT:2:LEVEL:90"),
+         "scene rebuild turns a fade into its target level");
+  expect(replayedHas("LAMP:NODE:IGNITE"), "scene rebuild replays lamp ignite");
+  expect(!replayedHas("AUDIO:NODE:PLAY:test.wav"),
+         "scene rebuild does not restart foreground audio");
+  expect(!replayedHas("MOSFET:NODE:MOSFET-01:OUT:1:PULSE:100:500"),
+         "scene rebuild does not replay a transient pulse");
+  expect(!replayedHas("INTERNAL:LOG:marker:SCENE Act Two"),
+         "scene rebuild does not replay the marker itself");
+  expect(owner.timeline.CurrentTime() == 3500, "scene start jumps the clock to the marker");
+  expect(owner.rt.state == SHOW_STATE_RUNNING, "scene start runs the show");
+  audioReady = true;
+}
+
+// AUD-C01: repeated mid-show node loss escalates to ESTOP.
+static int nodeLossEstopCalls = 0;
+static void countNodeLossEstop(uint32_t /* nowMs */) { ++nodeLossEstopCalls; }
+static void loadAudioTimeline(ShowRuntimeOwner &owner, ShowEngineState &legacy) {
+  expect(owner.handleTlBegin(false), "begin node-loss timeline");
+  expect(owner.handleTlCue(0, "AUDIO:NODE:PLAY:test.wav"), "stage node-loss audio");
+  expect(owner.handleTlCue(1000, "AUDIO:NODE:STOP"), "stage node-loss audio stop");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Loss", false), "commit node-loss timeline");
+}
+static void testRepeatedNodeLossEstop() {
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(reply);
+  owner.setOutputHooks(cueReady, resetOutputs);
+  owner.setNodeLossEstopHook(countNodeLossEstop);
+  owner.bootToIdle();
+  nodeLossEstopCalls = 0;
+  for (int attempt = 1; attempt <= 3; ++attempt) {
+    audioReady = true;
+    loadAudioTimeline(owner, legacy);
+    expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start node-loss show");
+    audioReady = false;
+    gShowduinoTestMillis += 250;
+    owner.service(gShowduinoTestMillis, &legacy);
+    expect(owner.rt.state == SHOW_STATE_ERROR && owner.rt.aborted,
+           "node loss aborts the show");
+    if (attempt < 3) {
+      expect(nodeLossEstopCalls == 0 && owner.nodeLossAborts() == (uint8_t)attempt,
+             "first aborts count without escalating");
+    } else {
+      expect(nodeLossEstopCalls == 1 && owner.nodeLossAborts() == 0,
+             "third consecutive node-loss abort escalates to ESTOP and resets the count");
+    }
+    owner.handleStop(gShowduinoTestMillis, &legacy);
+  }
+  // A show that runs to completion resets the streak.
+  audioReady = true;
+  loadAudioTimeline(owner, legacy);
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start show after losses");
+  audioReady = false;
+  gShowduinoTestMillis += 250;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_ERROR && owner.nodeLossAborts() == 1,
+         "one abort after a clean streak counts from zero");
+  owner.handleStop(gShowduinoTestMillis, &legacy);
+  loadTwoCueTimeline(owner, legacy, "Clean again");
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start completing show");
+  gShowduinoTestMillis += 2000;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_FINISHED && owner.nodeLossAborts() == 0,
+         "a completed show resets the node-loss streak");
+  expect(nodeLossEstopCalls == 1, "no further ESTOP escalation from a clean run");
+  audioReady = true;
+}
+
+// Round-2 cue policy: decorative failures continue, production failures
+// abort and count toward the node-loss ESTOP streak, safety failures
+// escalate to ESTOP immediately, and an ESTOP that interrupts a pause
+// latches RESUME off. Also: a replayed SHOW:TL:C line never appends
+// a second cue (B-CUE-4).
+static bool policyPixelReady = true;
+static bool policyMosfetReady = true;
+static bool policyAudioReady = true;
+static bool policyCueReady(const char *cmd, char *reason, size_t cap) {
+  if (std::strncmp(cmd, "PIXEL:", 6) == 0 && !policyPixelReady) {
+    std::snprintf(reason, cap, "NODE_NOT_READY:PIXEL");
+    return false;
+  }
+  if (std::strncmp(cmd, "MOSFET:", 7) == 0 && !policyMosfetReady) {
+    std::snprintf(reason, cap, "NODE_NOT_READY:MOSFET");
+    return false;
+  }
+  if (std::strncmp(cmd, "AUDIO:NODE:", 11) == 0 && !policyAudioReady) {
+    std::snprintf(reason, cap, "NODE_NOT_READY:AUDIO");
+    return false;
+  }
+  return true;
+}
+static void testCuePolicy() {
+  gShowduinoTestMillis = 10000;
+  policyPixelReady = false;
+  policyMosfetReady = false;
+  policyAudioReady = true;
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(reply);
+  owner.setOutputHooks(policyCueReady, resetOutputs);
+  owner.bootToIdle();
+  expect(owner.handleTlBegin(false), "begin cue-policy timeline");
+  expect(owner.handleTlCue(0, "PIXEL:START"), "stage pixel cue");
+  expect(owner.handleTlCue(0, "PIXEL:START"), "replayed pixel cue accepted");
+  expect(owner.handleTlCue(0, "PIXEL:FX:CHASE"), "same-time different pixel cue kept");
+  expect(owner.handleTlCue(1000, "AUDIO:NODE:PLAY:test.wav"), "stage audio cue");
+  expect(owner.handleTlCue(2000, "MOSFET:NODE:MOSFET-01:OUT:1:LEVEL:80"), "stage mosfet cue");
+  expect(owner.handleTlCue(60000, "INTERNAL:TEST:tail"), "stage far-future tail cue");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Policy", false),
+         "commit cue-policy timeline");
+  expect(owner.timeline.cueTotal() == 5,
+         "duplicate staged cue is not appended (retry dedup at load)");
+  // Preflight: the decorative pixel node being down does not block the
+  // start, but the safety MOSFET node does.
+  expect(!owner.handleRun(gShowduinoTestMillis, &legacy),
+         "safety-critical node offline refuses the start");
+  expect(std::strcmp(lastReply, "SHOW:START:REJECTED:NODE_NOT_READY:MOSFET") == 0,
+         "start refusal names the safety node");
+  policyMosfetReady = true;
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy),
+         "start proceeds with only a decorative node offline");
+  expect(owner.rt.state == SHOW_STATE_RUNNING, "policy show is running");
+  // Mid-show decorative loss: logged once, show continues, no streak.
+  gShowduinoTestMillis = 10250;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_RUNNING, "decorative node loss does not abort");
+  expect(std::strcmp(lastReply, "SHOW:CUE:FAILED:DECORATIVE:NODE_NOT_READY:PIXEL") == 0,
+         "decorative loss is reported to the operator");
+  expect(owner.nodeLossAborts() == 0, "decorative loss never counts toward ESTOP");
+  lastReply[0] = '\0';
+  gShowduinoTestMillis = 10500;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_RUNNING && lastReply[0] == '\0',
+         "decorative loss is reported once, not every check");
+  // Mid-show production loss: controlled stop, counts toward the streak.
+  policyAudioReady = false;
+  gShowduinoTestMillis = 10750;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_ERROR && owner.rt.aborted,
+         "production-critical node loss aborts the show");
+  expect(owner.nodeLossAborts() == 1, "production loss counts toward the ESTOP streak");
+  owner.handleStop(gShowduinoTestMillis, &legacy);
+
+  // Safety loss escalates to ESTOP immediately — no 3-abort wait.
+  nodeLossEstopCalls = 0;
+  policyMosfetReady = true;
+  policyAudioReady = true;
+  ShowRuntimeOwner safeOwner;
+  safeOwner.begin(reply);
+  safeOwner.setOutputHooks(policyCueReady, resetOutputs);
+  safeOwner.setNodeLossEstopHook(countNodeLossEstop);
+  safeOwner.bootToIdle();
+  expect(safeOwner.handleTlBegin(false), "begin safety-loss timeline");
+  expect(safeOwner.handleTlCue(0, "MOSFET:NODE:MOSFET-01:OUT:1:LEVEL:80"), "stage safety cue");
+  expect(safeOwner.handleTlCue(1000, "INTERNAL:TEST:tail"), "stage safety tail cue");
+  expect(safeOwner.handleTlEnd(gShowduinoTestMillis, &legacy, "Safety", false),
+         "commit safety-loss timeline");
+  expect(safeOwner.handleRun(gShowduinoTestMillis, &legacy), "start safety show");
+  policyMosfetReady = false;
+  gShowduinoTestMillis += 250;
+  safeOwner.service(gShowduinoTestMillis, &legacy);
+  expect(safeOwner.rt.state == SHOW_STATE_ERROR,
+         "safety-critical node loss aborts the show");
+  expect(nodeLossEstopCalls == 1 && safeOwner.nodeLossAborts() == 0,
+         "safety-critical node loss escalates to ESTOP immediately");
+  safeOwner.handleStop(gShowduinoTestMillis, &legacy);
+  policyMosfetReady = true;
+
+  // ESTOP interrupting a pause latches RESUME off; ESTOP interrupting
+  // a running show keeps the normal clear-then-resume recovery.
+  ShowRuntimeOwner pauseOwner;
+  pauseOwner.begin(reply);
+  pauseOwner.setOutputHooks(policyCueReady, resetOutputs);
+  pauseOwner.bootToIdle();
+  loadTwoCueTimeline(pauseOwner, legacy, "Pause");
+  expect(pauseOwner.handleRun(gShowduinoTestMillis, &legacy), "start pause show");
+  expect(pauseOwner.handlePause(gShowduinoTestMillis, &legacy), "pause the show");
+  pauseOwner.onEmergencyStop(gShowduinoTestMillis, &legacy);
+  expect(pauseOwner.rt.state == SHOW_STATE_EMERGENCY_STOP, "ESTOP owns state after pause");
+  pauseOwner.onEmergencyCleared(gShowduinoTestMillis, &legacy);
+  expect(pauseOwner.rt.state == SHOW_STATE_PAUSED, "clear leaves the paused show paused");
+  expect(!pauseOwner.handleResume(gShowduinoTestMillis, &legacy),
+         "resume refused after ESTOP interrupted a pause");
+  expect(std::strcmp(lastReply, "REJECTED:SHOW:ESTOP_INTERRUPTED_PAUSE") == 0,
+         "resume refusal names the interrupted pause");
+  expect(pauseOwner.handleStop(gShowduinoTestMillis, &legacy), "stop clears the latch");
+  expect(pauseOwner.handleRun(gShowduinoTestMillis, &legacy),
+         "fresh start works after an ESTOP-interrupted pause");
+  pauseOwner.onEmergencyStop(gShowduinoTestMillis, &legacy);
+  pauseOwner.onEmergencyCleared(gShowduinoTestMillis, &legacy);
+  expect(pauseOwner.handleResume(gShowduinoTestMillis, &legacy),
+         "ESTOP during a running show does not latch resume off");
+  pauseOwner.handleStop(gShowduinoTestMillis, &legacy);
+  policyPixelReady = true;
+}
+
 int main() {
   testReadinessAndShutdown();
   testActiveFailure();
+  testSceneReconstruction();
+  testRepeatedNodeLossEstop();
+  testCuePolicy();
   gShowduinoTestMillis = 0;
   ShowRuntimeOwner owner;
   ShowEngineState legacy;

@@ -15,6 +15,7 @@ struct PixelNodeStatus {
   uint32_t lastSeq = 0;
   uint32_t pendingSeq = 0;
   uint32_t lastRxMs = 0;
+  uint32_t receiptFailures = 0;
   char id[SHOWDUINO_PIXEL_ID_MAX + 1] = "";
   char name[SHOWDUINO_PIXEL_NAME_MAX + 1] = "";
   char mac[18] = "";
@@ -29,6 +30,11 @@ void pixelNodeLinkLoop();
 bool pixelNodeLinkHandleReport(const char *line);
 bool pixelNodeLinkHandleCommand(const char *command, char *reply, size_t replyLen);
 void pixelNodeLinkOnEmergency(bool active);
+// Round-2 pause/resume: broadcast a show-clock command (kind "CLOCK",
+// "PAUSE" or "RESUME", show time in ms) to every known pixel node as
+// PIXEL:SHOW:<kind>:<showMs>. No receipt is tracked: the commands are
+// idempotent, and a lost one is corrected by the next periodic CLOCK.
+void pixelNodeLinkBroadcastShow(const char *kind, uint32_t showMs);
 void pixelNodeLinkPublishToDirector();
 uint8_t pixelNodeLinkOnlineCount();
 uint8_t pixelNodeLinkSeenCount();

@@ -8,6 +8,11 @@ static bool sReady = false;
 static bool sEmergency = false;
 static bool sTestActive = false;
 static bool sLocateActive = false;
+// Round-2 pause/resume (C3 Pixel Node only — the ESTOP pixel engine
+// sharing this file never calls the pause functions: emergency white
+// always wins over a frozen effect).
+static bool sShowPaused = false;
+static uint32_t sPausedSinceMs = 0;
 static uint32_t sTestStartedMs = 0;
 static uint32_t sLocateStartedMs = 0;
 static uint32_t sLastFrameMs = 0;
@@ -474,6 +479,9 @@ void pixelEngineBlackout() {
 
 void pixelEngineOnEmergency(bool active) {
   sLocateActive = false;
+  // Emergency overrides a show pause: the frozen frame is discarded
+  // so the white override (or the cleared OFF state) is what shows.
+  sShowPaused = false;
   if (!sReady) {
     if (sConfiguredCount == 0) {
       sEmergency = active;
@@ -520,6 +528,13 @@ static void renderLocate(uint32_t now) {
 
 void pixelEngineService() {
   if (!sReady) return;
+  // Round-2 pause/resume: while show-paused the last frame is held —
+  // service returns without advancing any segment clock. On resume
+  // pixelEngineOnShowResumed shifts every segment clock by the paused
+  // duration, so effects continue from the frozen point. Emergency
+  // still wins over a pause (see pixelEngineOnShowPaused: it refuses
+  // while sEmergency, and pixelEngineOnEmergency clears the freeze).
+  if (sShowPaused) return;
   const uint32_t now = millis();
 
   if (sEmergency) {
@@ -552,6 +567,36 @@ void pixelEngineService() {
 }
 
 bool pixelEngineReady() { return sReady; }
+bool pixelEngineEmergency() { return sEmergency; }
+
+// Round-2 pause/resume (C3 Pixel Node; the ESTOP pixel engine never
+// calls these). Pause holds the last frame (pixelEngineService returns
+// early while paused); resume shifts every segment clock by the paused
+// duration so fades/pulses/chases continue from the frozen point,
+// mirroring the P4's showPixelsOnShowPaused/Resumed. Refused while an
+// emergency is active — emergency white always wins.
+bool pixelEngineOnShowPaused(uint32_t nowMs) {
+  if (sEmergency || sShowPaused) return false;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+  return true;
+}
+bool pixelEngineOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return false;
+  const uint32_t pausedMs = nowMs - sPausedSinceMs;
+  sShowPaused = false;
+  if (pausedMs == 0) return true;
+  for (uint8_t i = 0; i < SHOWDUINO_PIXEL_MAX_SEGMENTS; ++i) {
+    ShowduinoPixelSegmentState &seg = sSegments[i];
+    if (!seg.active && !seg.configured) continue;
+    seg.startedMs += pausedMs;
+    if (seg.lastStepMs != 0) seg.lastStepMs += pausedMs;
+  }
+  if (sTestActive) sTestStartedMs += pausedMs;
+  if (sLocateActive) sLocateStartedMs += pausedMs;
+  return true;
+}
+bool pixelEngineShowPaused() { return sShowPaused; }
 bool pixelEngineEmergency() { return sEmergency; }
 bool pixelEngineLocateActive() { return sLocateActive; }
 uint16_t pixelEngineCount() { return sCount; }

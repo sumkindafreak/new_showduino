@@ -405,6 +405,17 @@ void mosfetNodeLinkOnEmergency(bool active) {
   publishState();
 }
 
+// Round-2 pause/resume: show-clock broadcast, one ROUTE per known node.
+void mosfetNodeLinkBroadcastShow(const char *kind, uint32_t showMs) {
+  if (!kind || !*kind) return;
+  char local[64];
+  snprintf(local, sizeof(local), "MOSFET:SHOW:%s:%lu", kind, (unsigned long)showMs);
+  for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
+    if (!sNodes[i].used || !sNodes[i].id[0] || !sNodes[i].online) continue;
+    routeTo(sNodes[i].id, sSeq++, local);
+  }
+}
+
 void mosfetNodeLinkAppendJsonArray(String &json) {
   json += "[\n";
   bool first = true;

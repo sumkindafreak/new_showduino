@@ -319,6 +319,21 @@ void lampNodeLinkOnEmergency(bool active) {
 
 const LampNodeStatus &lampNodeLinkStatus() { return sSt; }
 
+// Round-2 pause/resume: show-clock broadcast to the lamp node. Uses the
+// node's logical id when known, else the bare broadcast form; the node
+// accepts both (its SHOW: handling runs before command parsing).
+void lampNodeLinkBroadcastShow(const char *kind, uint32_t showMs) {
+  if (!kind || !*kind || !sSt.online) return;
+  char cmd[96];
+  if (sSt.logicalId[0]) {
+    snprintf(cmd, sizeof(cmd), "LAMP:NODE:%s:SHOW:%s:%lu", sSt.logicalId, kind,
+             (unsigned long)showMs);
+  } else {
+    snprintf(cmd, sizeof(cmd), "LAMP:SHOW:%s:%lu", kind, (unsigned long)showMs);
+  }
+  route(sSeq++, cmd);
+}
+
 void lampNodeLinkAppendJson(String &json) {
   const uint32_t age = (sSt.lastRxMs && sSt.online) ? (millis() - sSt.lastRxMs) : 0;
   json += "{\n";

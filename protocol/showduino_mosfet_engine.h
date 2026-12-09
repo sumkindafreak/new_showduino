@@ -37,6 +37,11 @@ typedef void (*ShowduinoMosfetWriteFn)(uint8_t channelIndex0, uint8_t levelPct);
 typedef struct ShowduinoMosfetEngine {
   ShowduinoMosfetChannel ch[SHOWDUINO_MOSFET_OUT_COUNT];
   ShowduinoMosfetWriteFn writeFn;
+  // Round-2 pause/resume: while showPaused, tick() is a no-op and the
+  // fade/pulse deadlines are shifted on resume, so a fade continues
+  // from its frozen level and a pulse does not expire mid-pause.
+  uint8_t showPaused;
+  uint32_t pausedSinceMs;
 } ShowduinoMosfetEngine;
 
 static inline void showduino_mosfet_engine_write(ShowduinoMosfetEngine *e,
@@ -149,7 +154,7 @@ static inline int showduino_mosfet_engine_fade(ShowduinoMosfetEngine *e,
 static inline void showduino_mosfet_engine_tick(ShowduinoMosfetEngine *e,
                                                 uint32_t nowMs) {
   uint8_t i;
-  if (!e) return;
+  if (!e || e->showPaused) return;
   for (i = 0; i < SHOWDUINO_MOSFET_OUT_COUNT; ++i) {
     ShowduinoMosfetChannel *c = &e->ch[i];
     if (c->mode == SHOWDUINO_MOSFET_MODE_PULSE) {
@@ -180,6 +185,37 @@ static inline void showduino_mosfet_engine_tick(ShowduinoMosfetEngine *e,
       }
     }
   }
+}
+
+static inline void showduino_mosfet_engine_pause(ShowduinoMosfetEngine *e,
+                                                 uint32_t nowMs) {
+  if (!e || e->showPaused) return;
+  e->showPaused = 1;
+  e->pausedSinceMs = nowMs;
+}
+
+static inline void showduino_mosfet_engine_resume(ShowduinoMosfetEngine *e,
+                                                  uint32_t nowMs) {
+  uint8_t i;
+  uint32_t pausedMs;
+  if (!e || !e->showPaused) return;
+  pausedMs = nowMs - e->pausedSinceMs;
+  e->showPaused = 0;
+  if (pausedMs == 0) return;
+  for (i = 0; i < SHOWDUINO_MOSFET_OUT_COUNT; ++i) {
+    ShowduinoMosfetChannel *c = &e->ch[i];
+    if (c->mode == SHOWDUINO_MOSFET_MODE_FADE && c->fadeDurMs) {
+      c->fadeStartMs += pausedMs;
+    }
+    if (c->mode == SHOWDUINO_MOSFET_MODE_PULSE && c->pulseDeadlineMs) {
+      c->pulseDeadlineMs += pausedMs;
+    }
+  }
+}
+
+static inline int showduino_mosfet_engine_show_paused(
+    const ShowduinoMosfetEngine *e) {
+  return e ? (int)e->showPaused : 0;
 }
 
 static inline void showduino_mosfet_engine_levels(const ShowduinoMosfetEngine *e,

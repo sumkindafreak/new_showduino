@@ -10,6 +10,7 @@
 #include <ctype.h>
 
 #include "showduino_version.h"
+#include "showduino_cue_policy.h"
 #include "showduino_ambience_command.h"
 #include "showduino_audio_node.h"
 #include "showduino_lamp_node.h"
@@ -297,6 +298,14 @@ struct ShdoParams {
   uint32_t pulseMs;
   uint32_t fadeInMs;
   uint32_t fadeOutMs;
+  // Legacy Studio audio fields. The runtime has no fade/pan/rate engine,
+  // so shdoCompileAudio refuses any non-default value (AUD-H12) instead
+  // of silently dropping it; Studio validateShdo() errors on the same
+  // values. fadeInMs/fadeOutMs above are the separate MOSFET fields.
+  uint32_t fadeIn;
+  uint32_t fadeOut;
+  uint32_t pan;
+  uint32_t rate;
   bool reverse;
   bool loop;
   bool blackoutAtEnd;
@@ -317,6 +326,16 @@ struct ShdoClip {
   char type[24];
   char targetDeviceId[SHOWDUINO_SHDO_ID_MAX];
   char command[SHOWDUINO_SHDO_CMD_MAX];
+  // Round-2 cue failure policy: author's declared cue class
+  // ("decorative" / "production-critical" / "safety-critical"), or ""
+  // when undeclared (the default for the clip type/route applies).
+  // Declared in .shdo as clip.cueClass (or action.cueClass). The
+  // compiler validates it against the default — a safety default may
+  // never be downgraded — but the compiled cue carries no class field:
+  // the P4 runtime re-derives the class from the command at dispatch
+  // (protocol/showduino_cue_policy.h), so a hand-built timeline cannot
+  // smuggle a safety cue in as decorative.
+  char cueClass[24];
   uint32_t startMs;
   uint32_t durationMs;
   bool enabled;
@@ -453,6 +472,7 @@ static bool shdoParseParams(ShdoJson &r, ShdoParams *params) {
   params->length = 1;
   params->duty = 100;
   params->safeOff = true;
+  params->rate = 1;
   bool done = false;
   if (r.take('}')) return true;
   while (!done) {
@@ -517,6 +537,20 @@ static bool shdoParseParams(ShdoJson &r, ShdoParams *params) {
       if (!r.u32(&params->fadeInMs)) return false;
     } else if (strcmp(key, "fadeOutMs") == 0) {
       if (!r.u32(&params->fadeOutMs)) return false;
+    } else if (strcmp(key, "fadeIn") == 0) {
+      // Legacy Studio audio fade (ms). Non-integer values fail the u32
+      // parse and the whole document is refused as INVALID_JSON; any
+      // non-zero integer is refused by shdoCompileAudio (AUD-H12).
+      if (!r.u32(&params->fadeIn)) return false;
+    } else if (strcmp(key, "fadeOut") == 0) {
+      if (!r.u32(&params->fadeOut)) return false;
+    } else if (strcmp(key, "pan") == 0) {
+      // Negative or fractional pan likewise fails the u32 parse.
+      if (!r.u32(&params->pan)) return false;
+    } else if (strcmp(key, "rate") == 0) {
+      // Fractional rate fails the u32 parse; integer rate != 1 is
+      // refused by shdoCompileAudio (AUD-H12).
+      if (!r.u32(&params->rate)) return false;
     } else if (strcmp(key, "reverse") == 0) {
       if (!r.boolean(&params->reverse)) return false;
     } else if (strcmp(key, "loop") == 0) {
@@ -547,6 +581,10 @@ static bool shdoParseAction(ShdoJson &r, ShdoClip *clip) {
       if (!clip->type[0]) shdoLowerCopy(clip->type, sizeof(clip->type), type);
     } else if (strcmp(key, "targetDeviceId") == 0) {
       if (!r.string(clip->targetDeviceId, sizeof(clip->targetDeviceId))) return false;
+    } else if (strcmp(key, "cueClass") == 0) {
+      // Round-2 cue failure policy: author-declared class, validated
+      // against the clip default in shdoCompile().
+      if (!r.string(clip->cueClass, sizeof(clip->cueClass))) return false;
     } else if (strcmp(key, "value") == 0) {
       // Consume exactly one action.value. The previous form read the string and then,
       // because file was now set, skipped a second value: the following token.
@@ -591,6 +629,8 @@ static bool shdoParseClip(ShdoJson &r, ShdoClip *clip) {
       shdoLowerCopy(clip->type, sizeof(clip->type), type);
     } else if (strcmp(key, "targetDeviceId") == 0) {
       if (!r.string(clip->targetDeviceId, sizeof(clip->targetDeviceId))) return false;
+    } else if (strcmp(key, "cueClass") == 0) {
+      if (!r.string(clip->cueClass, sizeof(clip->cueClass))) return false;
     } else if (strcmp(key, "command") == 0) {
       if (!r.string(clip->command, sizeof(clip->command))) return false;
     } else if (strcmp(key, "startMs") == 0) {
@@ -939,6 +979,15 @@ static bool shdoCompileMosfet(const ShdoClip &clip, const ShdoDevice *device,
 
 static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
                              bool emitEndStop, ShdoCue *cues, uint16_t *count, ShdoStatus *status) {
+  // AUD-H12: Studio validateShdo() errors on audio fade/pan/rate, and the
+  // runtime has no fade/pan/rate engine. Refuse here too so a hand-authored
+  // file that bypasses Studio cannot silently lose its fades. This applies
+  // to both the Audio Node route and the P4 ambience route.
+  if (clip.params.fadeIn != 0 || clip.params.fadeOut != 0 ||
+      clip.params.pan != 0 || clip.params.rate != 1) {
+    *status = SHDO_UNSUPPORTED_ACTION;
+    return false;
+  }
   if (clip.params.volume > 100) {
     *status = SHDO_UNSUPPORTED_ACTION;
     return false;
@@ -965,8 +1014,18 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
         (unsigned long)shdoClampU32(clip.params.volume, 0, 100, 100));
     if (!shdoAddCue(cues, count, clip.startMs, "AMBIENCE", volume, status) ||
         !shdoAddCue(cues, count, clip.startMs, "AMBIENCE", cmd, status)) return false;
-    if (emitEndStop && clip.durationMs > 0 && !shdoAddCue(cues, count,
-        clip.startMs + clip.durationMs, "AMBIENCE", "AMBIENCE:STOP", status)) return false;
+    if (emitEndStop && clip.durationMs > 0) {
+      // AUD-H06: per-clip STOP, tagged with the same asset path the PLAY
+      // used, so this clip's end cannot silence a different ambience clip.
+      char stop[SHOWDUINO_SHDO_CMD_MAX];
+      const int m = snprintf(stop, sizeof(stop), "AMBIENCE:STOP:%s%s",
+          file[0] == '/' ? "" : base, file);
+      if (m <= 0 || (size_t)m >= sizeof(stop)) {
+        *status = SHDO_COMMAND_TOO_LONG; return false;
+      }
+      if (!shdoAddCue(cues, count, clip.startMs + clip.durationMs,
+                      "AMBIENCE", stop, status)) return false;
+    }
     return true;
   }
   if (strcmp(device->route, "audio-node") != 0) {
@@ -987,14 +1046,35 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
   }
   const uint32_t volume = shdoClampU32(clip.params.volume, 0, 100, 100);
   char cmd[SHOWDUINO_SHDO_CMD_MAX];
-  shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:VOLUME:%lu", (unsigned long)volume);
-  if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
-  shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:%s:%s",
-           clip.params.loop ? "LOOP" : "PLAY", clip.params.file);
-  if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
+  // AUD-H19: VOLUME-then-PLAY was two independent fire-and-forget sends, so
+  // a lost VOLUME meant the clip played at the previous clip's volume.
+  // Emit one atomic PLAY:<file>:VOL=<n> cue instead (same receipt, same
+  // queue slot on the node). If the atomic form would exceed the 63-char
+  // command cap, fall back to the old VOLUME+PLAY pair: both cues are
+  // receipt-tracked on the P4, and a missing receipt aborts the show
+  // rather than playing at the wrong volume.
+  char play[SHOWDUINO_SHDO_CMD_MAX];
+  const int playLen = snprintf(play, sizeof(play), "AUDIO:NODE:%s:%s:VOL=%lu",
+      clip.params.loop ? "LOOP" : "PLAY", clip.params.file, (unsigned long)volume);
+  if (playLen > 0 && (size_t)playLen < sizeof(play)) {
+    if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", play, status)) return false;
+  } else {
+    shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:VOLUME:%lu", (unsigned long)volume);
+    if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
+    shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:%s:%s",
+             clip.params.loop ? "LOOP" : "PLAY", clip.params.file);
+    if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
+  }
   if (emitEndStop && clip.durationMs > 0) {
+    // AUD-H06: per-clip STOP, tagged with the clip's file. The Audio Node
+    // stops only the clip it names; a bare STOP is still used for manual
+    // stops and show reset (P4.ino showResetOutputs). The tag fits exactly
+    // when the PLAY does: both prefixes are 16 chars ("AUDIO:NODE:PLAY:"
+    // vs "AUDIO:NODE:STOP:"), and the length guard above already enforces
+    // strlen(file) + 16 < SHOWDUINO_SHDO_CMD_MAX.
+    shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:STOP:%s", clip.params.file);
     if (!shdoAddCue(cues, count, clip.startMs + clip.durationMs, "AUDIO",
-                    "AUDIO:NODE:STOP", status)) {
+                    cmd, status)) {
       return false;
     }
   }
@@ -1397,6 +1477,29 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
   for (uint16_t i = 0; i < clipCount; ++i) {
     const ShdoClip &clip = clips[i];
     if (!clip.enabled) continue;
+    // Round-2 cue failure policy: validate a declared cueClass against
+    // the default for this clip. Unknown names are refused; a safety
+    // default (MOSFET, ESTOP pixel) may never be downgraded — that
+    // would dodge the fail-safe. Upgrades are allowed.
+    if (clip.cueClass[0]) {
+      ShowduinoCuePolicy::CueClass declared;
+      if (!ShowduinoCuePolicy::parseClass(clip.cueClass, declared)) {
+        return fail(SHDO_UNSUPPORTED_ACTION, "cueClass is not a known cue class");
+      }
+      ShowduinoCuePolicy::CueClass def;
+      if (clip.command[0]) {
+        def = ShowduinoCuePolicy::classifyCommand(clip.command);
+      } else {
+        const ShdoDevice *bound =
+            shdoFindDevice(devices, deviceCount, clip.targetDeviceId);
+        def = ShowduinoCuePolicy::classifyClipType(
+            clip.type, bound ? bound->route : "");
+      }
+      if (!ShowduinoCuePolicy::declarationAllowed(declared, def)) {
+        return fail(SHDO_SAFETY_WEAKENED,
+                    "cueClass downgrades a safety-critical cue");
+      }
+    }
     if (clip.command[0]) {
       const char *type = "TEST";
       if (strncmp(clip.command, "PIXEL:", 6) == 0) type = "PIXEL";
@@ -1460,9 +1563,13 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
         }
       }
       if (!shdoCompileAudio(clip, device, emitEndStop, cueBuf, &compiled, &status)) {
+        const bool fadePanRate = clip.params.fadeIn != 0 || clip.params.fadeOut != 0 ||
+                                 clip.params.pan != 0 || clip.params.rate != 1;
         return fail(status, status == SHDO_MISSING_DEVICE
                                 ? "audio clip is missing a bound Audio Node"
-                                : shdoStatusName(status));
+                                : (fadePanRate
+                                       ? "audio fade/pan/rate are not supported by production playback; clear legacy audio settings"
+                                       : shdoStatusName(status)));
       }
     } else if (strcmp(type, "lamp") == 0 || strcmp(type, "lighting") == 0 ||
                strcmp(type, "fx") == 0) {

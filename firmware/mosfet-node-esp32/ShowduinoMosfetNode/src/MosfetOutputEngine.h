@@ -16,6 +16,13 @@ void mosfetOutputEngineLevels(uint8_t out[4]);
 void mosfetOutputEngineSafeGpioFirst();
 void mosfetOutputEnginePauseForControlLoss();
 void mosfetOutputEngineResumeOnGrant();
+// Round-2 pause/resume: freeze fades/pulses at the show clock (the
+// pure engine shifts fade/pulse deadlines by the paused duration).
+// Refused while an emergency is active; a pause interrupted by ESTOP
+// is latched off at the protocol layer until a fresh show.
+void mosfetOutputEnginePauseForShow(uint32_t nowMs);
+void mosfetOutputEngineResumeForShow(uint32_t nowMs);
+bool mosfetOutputEngineShowPaused();
 // Shared task lock for atomic owner/output transitions inside this node.
 bool mosfetOutputStateTake();
 void mosfetOutputStateGive();

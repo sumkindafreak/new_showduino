@@ -120,6 +120,24 @@ void mosfetOutputEnginePauseForControlLoss() {
   mosfetOutputEngineAllOff("CONTROL_LOST");
 }
 
+// Round-2 pause/resume: freeze only (outputs hold their level; the
+// engine tick is a no-op while paused and deadlines shift on resume).
+void mosfetOutputEnginePauseForShow(uint32_t nowMs) {
+  EngineLock lock;
+  if (!lock) return;
+  showduino_mosfet_engine_pause(&sEng, nowMs);
+}
+void mosfetOutputEngineResumeForShow(uint32_t nowMs) {
+  EngineLock lock;
+  if (!lock) return;
+  showduino_mosfet_engine_resume(&sEng, nowMs);
+}
+bool mosfetOutputEngineShowPaused() {
+  EngineLock lock;
+  if (!lock) return false;
+  return showduino_mosfet_engine_show_paused(&sEng) != 0;
+}
+
 void mosfetOutputEngineResumeOnGrant() {
   // A fresh grant permits future commands; it must never replay old outputs.
   mosfetOutputEngineAllOff("FRESH_GRANT");

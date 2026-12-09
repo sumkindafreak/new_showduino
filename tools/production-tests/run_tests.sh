@@ -63,3 +63,9 @@ g++ -std=c++17 -Wall -Wextra -I"$HERE/stubs" \
 # Audio execution token and monotonic sequence contract.
 g++ -std=c++17 -Wall -Wextra -o "$HERE/audio_execution_tests" "$HERE/test_audio_execution.cpp"
 "$HERE/audio_execution_tests"
+
+# Round-2 cue policy: classes / retries / failure decisions, retry
+# deduplication, remote show clock, MOSFET pause/resume.
+g++ -std=c++17 -Wall -Wextra -I"$HERE/../../protocol" \
+  -o "$HERE/cue_policy_tests" "$HERE/test_cue_policy.cpp"
+"$HERE/cue_policy_tests"

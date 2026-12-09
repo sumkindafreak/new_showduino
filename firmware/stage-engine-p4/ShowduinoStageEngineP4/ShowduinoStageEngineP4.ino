@@ -70,7 +70,8 @@ enum class EmergencySource : uint8_t {
   Remote = 0, /* Director command via Comms UART */
   Physical,
   LocalUsb,    /* USB Serial maintenance console — not GPIO25 */
-  Wireless     /* Emergency Node ESTOP:ASSERT — same global latch */
+  Wireless,    /* Emergency Node ESTOP:ASSERT — same global latch */
+  NodeLoss     /* AUD-C01: a required node lost repeatedly mid-show */
 };
 
 enum class CommandSource : uint8_t {
@@ -91,13 +92,15 @@ ShowEngineState gEngine;
 ShowRuntimeOwner gRuntime;
 static ShowduinoTimelineTransfer::Session sIndexedTimeline;
 static uint32_t sAudioReceiptFailureSeen = 0;
+// Round-2 pause/resume: last periodic SHOW:CLOCK broadcast (loop()).
+static uint32_t sLastShowClockMs = 0;
 ProductionStore gProductionStore;
 static bool sProductionStoreReady = false;
 static uint32_t sProductionStoreRetryMs = 0;
 
 bool emergencyLocked = false;
 bool gMaintenanceMode = false;
-uint8_t gEmergencySourceId = 0; /* 0 none, 1 director/comms, 2 physical, 3 USB, 4 wireless */
+uint8_t gEmergencySourceId = 0; /* 0 none, 1 director/comms, 2 physical, 3 USB, 4 wireless, 5 repeated node loss */
 unsigned long lastHeartbeatMs = 0;
 
 String inputBuffer = "";
@@ -372,6 +375,10 @@ void triggerEmergency(EmergencySource source) {
     Serial.println("[ESTOP] Wireless Emergency Node triggered");
     Serial.printf("[ESTOP] TRIGGER source=WIRELESS gpio=%d latch=%s\n",
                   gpioRaw, already ? "ACTIVE" : "CLEAR");
+  } else if (source == EmergencySource::NodeLoss) {
+    Serial.println("[ESTOP] Repeated node loss triggered");
+    Serial.printf("[ESTOP] TRIGGER source=NODE_LOSS gpio=%d latch=%s\n",
+                  gpioRaw, already ? "ACTIVE" : "CLEAR");
   } else {
     Serial.println("[ESTOP] Remote emergency triggered");
     Serial.printf("[ESTOP] TRIGGER source=REMOTE gpio=%d latch=%s cmd=EMERGENCY:STOP\n",
@@ -394,7 +401,8 @@ void triggerEmergency(EmergencySource source) {
   stageLogEmergency("ACTIVATE",
                     source == EmergencySource::Physical ? "source=physical" :
                     source == EmergencySource::LocalUsb ? "source=usb" :
-                    source == EmergencySource::Wireless ? "source=wireless" : "source=remote");
+                    source == EmergencySource::Wireless ? "source=wireless" :
+                    source == EmergencySource::NodeLoss ? "source=node-loss" : "source=remote");
 
   emergencyLocked = true;
   if (source == EmergencySource::Physical) {
@@ -403,6 +411,8 @@ void triggerEmergency(EmergencySource source) {
     gEmergencySourceId = 3;
   } else if (source == EmergencySource::Wireless) {
     gEmergencySourceId = 4;
+  } else if (source == EmergencySource::NodeLoss) {
+    gEmergencySourceId = 5; /* repeated node loss (AUD-C01) */
   } else {
     gEmergencySourceId = 1; /* director / comms */
   }
@@ -790,6 +800,51 @@ static void showResetOutputs(const char *reason) {
   Serial.printf("[SHOW] Normal output reset dispatched (%s)\n", reason);
 }
 
+// AUD-H02: deploy-time audio validation. Checks one compiled cue's Audio
+// Node PLAY/LOOP file against the node's inventory cache. Returns 1 when
+// the file is known (or the cue is not an asset start), 0 when the node
+// is offline or its scan is incomplete (nothing can be proven - the
+// caller warns instead of refusing), and -1 with the missing file in
+// missing[] when the scan is complete and the file is absent. Ambience
+// files are P4-local and are not covered here - that is a flagged
+// follow-up.
+static int audioFileKnown(const char *command, char *missing, size_t missingLen) {
+  const auto &node = audioNodeLinkStatus();
+  if (!node.online) return 0;
+  char file[SHOWDUINO_AUDIO_REL_MAX + 1];
+  if (!showduino_audio_timeline_file(command, file, sizeof(file))) return 1;
+  if (audioNodeLinkInventoryKnown(file)) return 1;
+  if (!node.inventoryScanComplete) return 0;
+  if (missing && missingLen) {
+    strncpy(missing, file, missingLen - 1);
+    missing[missingLen - 1] = '\0';
+  }
+  return -1;
+}
+
+// Scans the committed timeline (SHOW:START, SHOW:STARTAT, TL:END hooks).
+static int audioTimelineFilesKnown(char *missing, size_t missingLen) {
+  for (uint16_t i = 0; i < gRuntime.timeline.cueTotal(); ++i) {
+    const TimelineCue *cue = gRuntime.timeline.cueAt(i);
+    if (!cue) continue;
+    const int known = audioFileKnown(cue->command, missing, missingLen);
+    if (known != 1) return known;
+  }
+  return 1;
+}
+
+// Scans a staged-but-uncommitted package (PRODUCTION:LOAD hook). The
+// committed timeline still holds the previous production until
+// handleTlEnd runs, so the package's own cues must be checked.
+static int audioPackageFilesKnown(const ProductionPackage &package, char *missing,
+                                  size_t missingLen) {
+  for (uint16_t i = 0; i < package.timeline.cueCount; ++i) {
+    const int known = audioFileKnown(package.cues[i].command, missing, missingLen);
+    if (known != 1) return known;
+  }
+  return 1;
+}
+
 static void handleProductionCommand(const String &command) {
   const uint32_t now = millis();
 
@@ -882,6 +937,26 @@ static void handleProductionCommand(const String &command) {
         break;
       }
     }
+    // AUD-H02: refuse the load when the staged timeline references an
+    // audio file the node does not have (scan complete). When the node
+    // is offline or its scan is incomplete, warn and load anyway - the
+    // SHOW:START check below is the last gate.
+    if (staged) {
+      char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+      const int audioKnown = audioPackageFilesKnown(package, missingFile, sizeof(missingFile));
+      if (audioKnown < 0) {
+        gRuntime.abortTimelineLoad();
+        gProductionStore.release(&package);
+        Serial.printf("[PRODUCTION] ERROR: audio file missing on Audio Node: %s\n", missingFile);
+        sendCommandReply(String("PRODUCTION:LOAD:ERROR:AUDIO_MISSING:") + missingFile);
+        stageAudioPlay(SystemSound::Error);
+        return;
+      }
+      if (audioKnown == 0) {
+        Serial.println("[PRODUCTION] WARNING: Audio Node inventory incomplete - audio files not verified");
+        sendCommandReply("PRODUCTION:LOAD:WARNING:AUDIO_UNVERIFIED");
+      }
+    }
     if (!staged || !gRuntime.handleTlEnd(now, &gEngine, package.manifest.name, false)) {
       gRuntime.abortTimelineLoad();
       gProductionStore.release(&package);
@@ -965,6 +1040,13 @@ static bool handleIndexedTimeline(const String &command, uint32_t now) {
         sendCommandReply("ERR:SHOW:TL:INDEXED_COMMIT"); return true;
       }
       session.finish();
+      // AUD-H02: timeline already committed - report loudly only. The
+      // SHOW:START gate below still refuses a start with a missing file.
+      char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+      if (audioTimelineFilesKnown(missingFile, sizeof(missingFile)) < 0) {
+        Serial.printf("[TIMELINE] ERROR: audio file missing on Audio Node: %s\n", missingFile);
+        sendCommandReply(String("AUDIO:VALIDATE:MISSING:") + missingFile);
+      }
       gProductionStore.unload();
       stageAudioPlay(SystemSound::Complete);
     }
@@ -1009,8 +1091,34 @@ void handleShowCommand(const String &command) {
       sendCommandReply("SHOW:START:REJECTED:NO_PRODUCTION");
       return;
     }
+    // AUD-H02: last gate - refuse to start when a referenced audio file
+    // is proven missing on the node. An incomplete scan only warns: the
+    // show can still start, and a missing execution receipt will abort
+    // it loudly instead.
+    char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+    const int audioKnown = audioTimelineFilesKnown(missingFile, sizeof(missingFile));
+    if (audioKnown < 0) {
+      Serial.printf("[SHOW] Start rejected: audio file missing on Audio Node: %s\n", missingFile);
+      sendCommandReply(String("SHOW:START:REJECTED:AUDIO_FILE_MISSING:") + missingFile);
+      return;
+    }
+    if (audioKnown == 0 && audioNodeLinkStatus().online) {
+      Serial.println("[SHOW] WARNING: Audio Node inventory incomplete - audio files not verified");
+      sendCommandReply("SHOW:START:WARNING:AUDIO_UNVERIFIED");
+    }
+    const bool startWasResume = gRuntime.rt.state == SHOW_STATE_PAUSED;
     if (gRuntime.handleRun(now, &gEngine)) {
       SD_LOGI("P4", "Show START");
+      // Round-2 pause/resume: a fresh start is show time 0 — the
+      // new-show marker that clears the nodes' ESTOP-interrupted-
+      // pause latch and re-bases their show clocks. A SHOW:START
+      // that resumes a paused show instead sends RESUME at the
+      // frozen show time (never CLOCK:0 mid-show).
+      if (startWasResume) {
+        broadcastShowClock("RESUME", gRuntime.timeline.CurrentTime());
+      } else {
+        broadcastShowClock("CLOCK", 0);
+      }
       sendCommandReply("SHOW:START:OK");
     }
     return;
@@ -1021,6 +1129,13 @@ void handleShowCommand(const String &command) {
     if(emergencyLocked || gMaintenanceMode || !showduinoParseSceneStart(command.c_str(),&point,&fingerprint,&revision) ||
        !gRuntime.canStartScene(point,&gEngine,fingerprint,revision)) {
       sendCommandReply("REJECTED:SHOW:SCENE_NOT_READY");return;
+    }
+    // AUD-H02: same last gate as SHOW:START - refuse when a referenced
+    // audio file is proven missing on the node.
+    char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+    if (audioTimelineFilesKnown(missingFile, sizeof(missingFile)) < 0) {
+      sendCommandReply(String("SHOW:START:REJECTED:AUDIO_FILE_MISSING:") + missingFile);
+      return;
     }
     gRuntime.handleStartScene(point,now,&gEngine,fingerprint,revision);return;
   }
@@ -1042,6 +1157,13 @@ void handleShowCommand(const String &command) {
       return;
     }
     if (gRuntime.handlePause(now, &gEngine)) {
+      // AUD-H24: freeze P4-local effects on the show clock. Remote node
+      // effects freeze too now (round-2 pause/resume): the nodes get
+      // SHOW:PAUSE at the frozen show time and hold their engines
+      // there until SHOW:RESUME.
+      showPixelsOnShowPaused(now);
+      showduinoIOPause(now);
+      broadcastShowClock("PAUSE", gRuntime.timeline.CurrentTime());
       SD_LOGI("P4", "Show PAUSE");
       sendCommandReply("SHOW:PAUSE:OK");
     }
@@ -1054,6 +1176,12 @@ void handleShowCommand(const String &command) {
       return;
     }
     if (gRuntime.handleResume(now, &gEngine)) {
+      showPixelsOnShowResumed(now);
+      showduinoIOResume(now);
+      // Round-2 pause/resume: nodes continue from the frozen show
+      // time. (If ESTOP interrupted the pause, handleResume already
+      // refused above and nothing is broadcast.)
+      broadcastShowClock("RESUME", gRuntime.timeline.CurrentTime());
       SD_LOGI("P4", "Show RESUME");
       sendCommandReply("SHOW:RESUME:OK");
     }
@@ -1103,6 +1231,12 @@ void handleShowCommand(const String &command) {
       gProductionStore.unload();
       /* Timeline load has fully finished. */
       stageAudioPlay(SystemSound::Complete);
+      // AUD-H02: legacy timeline already committed - report loudly only.
+      char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+      if (audioTimelineFilesKnown(missingFile, sizeof(missingFile)) < 0) {
+        Serial.printf("[TIMELINE] ERROR: audio file missing on Audio Node: %s\n", missingFile);
+        sendCommandReply(String("AUDIO:VALIDATE:MISSING:") + missingFile);
+      }
     } else {
       stageAudioPlay(SystemSound::Error);
     }
@@ -1671,6 +1805,28 @@ void handleCommand(String command) {
   handleCommand(command, CommandSource::Comms);
 }
 
+// Round-2 pause/resume: broadcast one show-clock command to every
+// remote node engine. kind is "CLOCK", "PAUSE" or "RESUME"; showMs is
+// the P4 show time the nodes must freeze at / continue from. The ESTOP
+// pixel line is deliberately NOT sent pause/resume: emergency white
+// always wins over a frozen effect. PAUSE/RESUME are only sent from
+// the SHOW:PAUSE / SHOW:RESUME handlers below (which already reject
+// them under emergency); CLOCK is sent at SHOW:START (showMs 0, the
+// new-show marker that clears the nodes' ESTOP-interrupted-pause
+// latch) and every 5 s while RUNNING from loop().
+static void broadcastShowClock(const char *kind, uint32_t showMs) {
+  char audioCmd[64];
+  snprintf(audioCmd, sizeof(audioCmd), "AUDIO:NODE:SHOW:%s:%lu", kind,
+           (unsigned long)showMs);
+  char audioReply[96] = {};
+  audioNodeLinkHandleCommand(audioCmd, audioReply, sizeof(audioReply));
+  pixelNodeLinkBroadcastShow(kind, showMs);
+  mosfetNodeLinkBroadcastShow(kind, showMs);
+  lampNodeLinkBroadcastShow(kind, showMs);
+  SD_LOGI("P4", "Show clock %s @%lu ms broadcast to nodes", kind,
+          (unsigned long)showMs);
+}
+
 static void timelineDispatchCommand(const char *command) {
   if (!command || !command[0]) return;
   static const char *const kInternalPrefix = "INTERNAL:";
@@ -1704,7 +1860,10 @@ static void timelineDispatchCommand(const char *command) {
   }
   char reason[48] = "NODE_NOT_READY";
   if (!showCueNodeReady(command, reason, sizeof(reason))) {
-    gRuntime.failActiveShow(reason, millis(), &gEngine);
+    // Round-2 cue policy: the failure action depends on the cue's
+    // class (decorative continues, production aborts, safety fails
+    // safe immediately) — see ShowRuntimeOwner.failActiveShowForCue.
+    gRuntime.failActiveShowForCue(reason, command, millis(), &gEngine);
     return;
   }
   if (!strncmp(command, "AUDIO:NODE:", 11)) {
@@ -1712,7 +1871,7 @@ static void timelineDispatchCommand(const char *command) {
     if (!audioNodeLinkHandleCommand(command, reply, sizeof(reply)) ||
         !strncmp(reply, "REJECTED:", 9) || !strncmp(reply, "ERR:", 4)) {
       if (reply[0]) sendCommandReply(reply);
-      gRuntime.failActiveShow("AUDIO_CUE_REJECTED", millis(), &gEngine);
+      gRuntime.failActiveShowForCue("AUDIO_CUE_REJECTED", command, millis(), &gEngine);
     }
     return;
   }
@@ -1907,6 +2066,11 @@ void setup() {
 
   gRuntime.begin(sendToDirectorC);
   gRuntime.setOutputHooks(showCueNodeReady, showResetOutputs);
+  // AUD-C01: three consecutive mid-show aborts caused by node loss escalate
+  // to a latched ESTOP (source 5) instead of aborting the show a fourth time.
+  gRuntime.setNodeLossEstopHook([](uint32_t /* nowMs */) {
+    triggerEmergency(EmergencySource::NodeLoss);
+  });
   gRuntime.setDispatch(timelineDispatchCommand);
 
   stageAudioBegin();
@@ -1979,12 +2143,23 @@ void loop() {
     sAudioReceiptFailureSeen = audioFailures;
     // No replay of a possibly executed cue. Abort instead of silently running
     // out of sync. The physical emergency latch still has priority.
-    gRuntime.failActiveShow("AUDIO_EXECUTION_UNVERIFIED", millis(), &gEngine);
+    // Round-2 cue policy: foreground audio is production-critical, so
+    // this is a controlled stop (unchanged behaviour, now class-aware).
+    gRuntime.failActiveShowForCue("AUDIO_EXECUTION_UNVERIFIED", "", millis(), &gEngine);
   }
   lampNodeLinkLoop();
   pixelNodeLinkLoop();
   emergencyNodeLinkLoop();
   mosfetNodeLinkLoop();
+  // Round-2 pause/resume: periodic show-clock sync while RUNNING so
+  // nodes that missed a PAUSE/RESUME or drifted re-base to P4 time.
+  // Paused shows do not sync (the frozen time is the truth); the
+  // resume broadcast re-bases them instead.
+  if (gRuntime.rt.state == SHOW_STATE_RUNNING &&
+      (millis() - sLastShowClockMs) >= 5000UL) {
+    sLastShowClockMs = millis();
+    broadcastShowClock("CLOCK", gRuntime.timeline.CurrentTime());
+  }
   stageTimeLoop(millis(), sendToDirectorC);
   showNetworkLoop();
   if (sIndexedTimeline.expired(millis()) || (sIndexedTimeline.active && (emergencyLocked || gMaintenanceMode)))

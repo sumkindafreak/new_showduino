@@ -8,6 +8,7 @@
 
 #include <Arduino.h>
 #include "../../../protocol/showduino_show_runtime.h"
+#include "../../../protocol/showduino_cue_policy.h"
 #include "../../../protocol/showduino_os_modules.h"
 #include "ShowEngineState.h"
 #include "TimelineEngine.h"
@@ -23,6 +24,28 @@ struct ShowRuntimeOwner {
   bool tlLoadOpen = false;
   uint16_t activeFirstCue = 0;
   uint32_t lastDependencyCheckMs = 0;
+  // AUD-C01 (repeated-node-loss piece): consecutive mid-show aborts caused
+  // by node loss. Reset when a show runs to completion; at
+  // kNodeLossEstopAfterAborts the runtime escalates to ESTOP instead of
+  // aborting again (hook wired in P4.ino). The threshold is a judgement
+  // call for Toby: 3 keeps one transient dropout from latching the whole
+  // rig, while a node that drops every show still latches ESTOP promptly.
+  static constexpr uint8_t kNodeLossEstopAfterAborts = 3;
+  uint8_t nodeLossAbortCount = 0;
+  // Round-2 cue policy + pause/resume: set when ESTOP fires while the
+  // show is paused. RESUME stays rejected until a fresh start or stop
+  // clears it — an emergency clear must never resume the show.
+  bool estopInterruptedPause = false;
+  // Cue indices (first 64) whose decorative failure was already
+  // reported, so the 250 ms dependency re-check does not spam the
+  // Director with the same dead pixel cue. Cues past 64 report on
+  // every scan (logged, not fatal) — the mask is a spam guard, not a
+  // correctness mechanism.
+  uint64_t decorativeReportedMask = 0;
+  using NodeLossEstopFn = void (*)(uint32_t nowMs);
+  NodeLossEstopFn nodeLossEstopFn = nullptr;
+  void setNodeLossEstopHook(NodeLossEstopFn fn) { nodeLossEstopFn = fn; }
+  uint8_t nodeLossAborts() const { return nodeLossAbortCount; }
   using CueReadyFn = bool (*)(const char *, char *, size_t);
   using ResetOutputsFn = void (*)(const char *);
   CueReadyFn cueReadyFn = nullptr;
@@ -43,6 +66,20 @@ struct ShowRuntimeOwner {
       const TimelineCue *cue = timeline.cueAt(i);
       char reason[48] = "NODE_NOT_READY";
       if (cue && !cueReadyFn(cue->command, reason, sizeof(reason))) {
+        // Round-2 cue policy: a decorative cue whose node is down does
+        // not block the start — log it and keep going. Production and
+        // safety cues still refuse the start, as before.
+        if (ShowduinoCuePolicy::classifyCommand(cue->command) ==
+            ShowduinoCuePolicy::CueClass::Decorative) {
+          Serial.printf("[SHOW] Start proceeds without decorative cue %u (%s)\n",
+                        (unsigned)i, reason);
+          if (sendFn) {
+            char line[96];
+            snprintf(line, sizeof(line), "SHOW:CUE:FAILED:DECORATIVE:%s", reason);
+            sendFn(line);
+          }
+          continue;
+        }
         char reply[80];
         snprintf(reply, sizeof(reply), "SHOW:START:REJECTED:%s", reason);
         Serial.printf("[SHOW] %s (cue %u)\n", reply, (unsigned)i);
@@ -148,6 +185,11 @@ struct ShowRuntimeOwner {
     if (rt.emergency || rt.state == SHOW_STATE_EMERGENCY_STOP ||
         (legacy && legacy->emergency == EmergencyState::Active) ||
         (rt.state != SHOW_STATE_RUNNING && rt.state != SHOW_STATE_PAUSED)) return false;
+    // AUD-C01: count node-delivery aborts. At the threshold the abort below
+    // still happens first (existing behaviour, unchanged); the runtime then
+    // escalates to ESTOP through the hook instead of aborting again.
+    const bool nodeLoss = isNodeLossAbort(reason);
+    if (nodeLoss) ++nodeLossAbortCount;
     timeline.Stop();
     syncFromTimeline();
     resetOutputs("CUE_DELIVERY_FAILED");
@@ -159,12 +201,64 @@ struct ShowRuntimeOwner {
       snprintf(line, sizeof(line), "SHOW:FAILED:%s", reason ? reason : "CUE_DELIVERY");
       sendFn(line);
     }
+    if (nodeLoss && nodeLossAbortCount >= kNodeLossEstopAfterAborts && nodeLossEstopFn) {
+      nodeLossAbortCount = 0;
+      Serial.printf("[SHOW] Repeated node loss (%u aborts) — escalating to ESTOP\n",
+                    (unsigned)kNodeLossEstopAfterAborts);
+      nodeLossEstopFn(nowMs);
+    }
     return true;
+  }
+
+  static bool isNodeLossAbort(const char *reason) {
+    if (!reason) return false;
+    if (strncmp(reason, "NODE_NOT_READY", 14) == 0) return true;
+    return strcmp(reason, "AUDIO_CUE_REJECTED") == 0 ||
+           strcmp(reason, "AUDIO_EXECUTION_UNVERIFIED") == 0;
+  }
+
+  // Round-2 cue failure policy: the class-aware form of failActiveShow.
+  // Callers that know which cue failed pass its command; callers that
+  // do not (receipt-timeout watcher) pass "" and get the previous
+  // production-critical behaviour. Returns false when the show
+  // continues (decorative failure, logged, not aborted).
+  bool failActiveShowForCue(const char *reason, const char *command,
+                            uint32_t nowMs, ShowEngineState *legacy) {
+    using namespace ShowduinoCuePolicy;
+    const CueClass cls = classifyCommand(command);
+    const FailureAction action =
+        decideFailure(cls, isNodeLossAbort(reason) ? FailureKind::NodeLoss
+                                                   : FailureKind::ReceiptTimeout);
+    if (action == FailureAction::Continue) {
+      Serial.printf("[SHOW] Decorative cue failed, show continues: %s (%s)\n",
+                    command ? command : "", reason ? reason : "");
+      if (sendFn) {
+        char line[96];
+        snprintf(line, sizeof(line), "SHOW:CUE:FAILED:DECORATIVE:%s",
+                 reason ? reason : "CUE_DELIVERY");
+        sendFn(line);
+      }
+      return false;
+    }
+    const bool aborted = failActiveShow(reason, nowMs, legacy);
+    // Safety-critical node loss escalates to ESTOP immediately instead
+    // of counting toward the 3-abort streak: a MOSFET or ESTOP-pixel
+    // node dropping out is a fail-safe event, not a transient.
+    if (aborted && action == FailureAction::FailSafe && isNodeLossAbort(reason) &&
+        nodeLossEstopFn && nodeLossAbortCount != 0) {
+      nodeLossAbortCount = 0;
+      Serial.println("[SHOW] Safety-critical node loss — escalating to ESTOP immediately");
+      nodeLossEstopFn(nowMs);
+    }
+    return aborted;
   }
 
   void onFinished() {
     uint32_t now = millis();
     syncFromTimeline();
+    // A show that ran to completion proves the nodes stayed up: the
+    // repeated-node-loss streak resets (AUD-C01).
+    nodeLossAbortCount = 0;
     resetOutputs("SHOW_FINISHED");
     if (transitionLogged(SHOW_STATE_FINISHED, now)) {
       Serial.println("[SHOW] COMPLETE");
@@ -181,7 +275,17 @@ struct ShowRuntimeOwner {
         const TimelineCue *cue = timeline.cueAt(i);
         char reason[48] = "NODE_NOT_READY";
         if (cue && !cueReadyFn(cue->command, reason, sizeof(reason))) {
-          failActiveShow(reason, nowMs, legacy);
+          // Round-2 cue policy: a decorative cue's node dropping out
+          // mid-show is logged once and the show continues; it never
+          // counts toward the node-loss ESTOP streak.
+          if (ShowduinoCuePolicy::classifyCommand(cue->command) ==
+              ShowduinoCuePolicy::CueClass::Decorative) {
+            if (i < 64 && (decorativeReportedMask & (1ULL << i))) continue;
+            if (i < 64) decorativeReportedMask |= (1ULL << i);
+            failActiveShowForCue(reason, cue->command, nowMs, legacy);
+            continue;
+          }
+          failActiveShowForCue(reason, cue->command, nowMs, legacy);
           return;
         }
       }
@@ -352,6 +456,10 @@ struct ShowRuntimeOwner {
     if (resume) {
       timeline.Resume();
     } else {
+      // Fresh start: clears the ESTOP-interrupted-pause latch (the
+      // operator deliberately restarted the show from the beginning).
+      estopInterruptedPause = false;
+      decorativeReportedMask = 0;
       activeFirstCue = 0;
       lastDependencyCheckMs = nowMs;
       resetOutputs("SHOW_START");
@@ -383,6 +491,105 @@ struct ShowRuntimeOwner {
     }
     return false;
   }
+  // AUD-H24 — latched-state reconstruction for SHOW:STARTAT / scene start.
+  //
+  // Replayed, in timeline order, after the SCENE_RESTART output reset and
+  // before the clock jumps to the start point:
+  //   PIXEL:* / ESTOP:NODE:*:PIXEL:* — segment config + START/STOP verbatim.
+  //   MOSFET:NODE:*:OUT:*:LEVEL:* / :OFF — latched level verbatim.
+  //   MOSFET:NODE:*:OUT:*:FADE:<duty>:<ms> — replayed as LEVEL:<duty> (the
+  //     fade's target; a fade still in progress at the start point is
+  //     approximated by its end level, not its mid-fade level).
+  //   LAMP:NODE:* — IGNITE / EXTINGUISH / FX verbatim (all latched).
+  //   AMBIENCE:* — PLAY / LOOP / VOLUME / STOP verbatim (loop bed restarts).
+  //   AUDIO:NODE:VOLUME:* — verbatim (level only).
+  // NOT restored, honestly:
+  //   AUDIO:NODE:PLAY/LOOP/STOP — foreground audio cannot be seeked, so a
+  //     clip that started before the start point stays silent.
+  //   MOSFET:NODE:*:PULSE:* — transient by definition; a pulse still active
+  //     at the start point is lost.
+  //   INTERNAL:* — log/test cues only; scene markers are not replayed.
+  //   Any cue whose node is not ready right now is skipped (logged), not
+  //     fatal: scene start must not fail because an earlier cue's node is
+  //     briefly unreachable.
+  // Approximation to know about: a replayed pixel segment's DURATION counts
+  //   from the scene start, not from its original cue time, so a segment
+  //   whose duration had already expired before the start point runs a full
+  //   fresh duration instead of staying off. Remote node effects (C3 pixel,
+  //   MOSFET, lamp nodes) run on their own wall clocks and cannot be frozen
+  //   or seeked from the P4 — only their latched state is rebuilt here.
+  static bool latchedReplayCommand(const char *cmd, char *replay, size_t replayLen) {
+    if (!cmd || !replay || replayLen == 0) return false;
+    replay[0] = '\0';
+    if (strncmp(cmd, "PIXEL:", 6) == 0 || strncmp(cmd, "LAMP:NODE:", 10) == 0 ||
+        strncmp(cmd, "AMBIENCE:", 9) == 0) {
+      strncpy(replay, cmd, replayLen - 1);
+      replay[replayLen - 1] = '\0';
+      return true;
+    }
+    if (strncmp(cmd, "ESTOP:NODE:", 11) == 0 && strstr(cmd, ":PIXEL:") != nullptr) {
+      strncpy(replay, cmd, replayLen - 1);
+      replay[replayLen - 1] = '\0';
+      return true;
+    }
+    if (strncmp(cmd, "AUDIO:NODE:VOLUME:", 18) == 0) {
+      strncpy(replay, cmd, replayLen - 1);
+      replay[replayLen - 1] = '\0';
+      return true;
+    }
+    if (strncmp(cmd, "MOSFET:NODE:", 12) == 0) {
+      const char *out = strstr(cmd, ":OUT:");
+      if (!out) return false;
+      const char *action = out + 5;  // "OUT:<n>:..."
+      const char *colon = strchr(action, ':');
+      if (!colon) return false;
+      const char *verb = colon + 1;
+      if (strncmp(verb, "LEVEL:", 6) == 0 ||
+          (strncmp(verb, "OFF", 3) == 0 && (verb[3] == '\0'))) {
+        strncpy(replay, cmd, replayLen - 1);
+        replay[replayLen - 1] = '\0';
+        return true;
+      }
+      if (strncmp(verb, "FADE:", 5) == 0) {
+        // MOSFET:NODE:<id>:OUT:<n>:FADE:<duty>:<ms> -> ...:LEVEL:<duty>
+        // (prefix already ends with ':', so append "LEVEL:" not ":LEVEL:").
+        const char *duty = verb + 5;
+        const char *end = strchr(duty, ':');
+        size_t dutyLen = end ? (size_t)(end - duty) : strlen(duty);
+        size_t prefixLen = (size_t)(verb - cmd);
+        if (prefixLen + 6 + dutyLen >= replayLen) return false;
+        memcpy(replay, cmd, prefixLen);
+        memcpy(replay + prefixLen, "LEVEL:", 6);
+        memcpy(replay + prefixLen + 6, duty, dutyLen);
+        replay[prefixLen + 6 + dutyLen] = '\0';
+        return true;
+      }
+      return false;  // PULSE and anything else: transient, not latched.
+    }
+    return false;
+  }
+
+  void reconstructLatchedState(uint16_t firstCue) {
+    char replay[64];
+    uint16_t replayed = 0, skipped = 0;
+    for (uint16_t i = 0; i < firstCue; ++i) {
+      const TimelineCue *cue = timeline.cueAt(i);
+      if (!cue || !latchedReplayCommand(cue->command, replay, sizeof(replay))) continue;
+      if (cueReadyFn) {
+        char reason[48] = "NODE_NOT_READY";
+        if (!cueReadyFn(replay, reason, sizeof(reason))) {
+          ++skipped;
+          Serial.printf("[SHOW] Scene rebuild skips cue %u (%s)\n", (unsigned)i, reason);
+          continue;
+        }
+      }
+      timeline.dispatchNow(replay);
+      ++replayed;
+    }
+    Serial.printf("[SHOW] Scene rebuild replayed %u latched cues, skipped %u\n",
+                  (unsigned)replayed, (unsigned)skipped);
+  }
+
   bool handleStartScene(uint32_t timeMs, uint32_t nowMs, ShowEngineState *legacy, uint32_t fingerprint, uint32_t revision) {
     if (!canStartScene(timeMs, legacy, fingerprint, revision)) {
       if(sendFn)sendFn("REJECTED:SHOW:SCENE_NOT_READY");return false;
@@ -396,6 +603,7 @@ struct ShowRuntimeOwner {
     activeFirstCue = first;
     lastDependencyCheckMs = nowMs;
     resetOutputs("SCENE_RESTART");
+    reconstructLatchedState(first);
     if (!timeline.StartAt(timeMs)) return false;
     rt.aborted = 0;
     if (!transitionLogged(SHOW_STATE_RUNNING, nowMs)) {timeline.Pause();return false;}
@@ -421,6 +629,14 @@ struct ShowRuntimeOwner {
     if (legacy && legacy->emergency == EmergencyState::Active) {
       Serial.println("[SHOW] Resume rejected: EMERGENCY ACTIVE");
       if (sendFn) sendFn("REJECTED:SHOW:EMERGENCY_ACTIVE");
+      return false;
+    }
+    // Round-2 pause/resume: a pause that was active when ESTOP fired
+    // must not resume the show, even after the emergency is cleared.
+    // Only a fresh start (handleRun) or a stop clears the latch.
+    if (estopInterruptedPause) {
+      Serial.println("[SHOW] Resume rejected: pause was interrupted by ESTOP");
+      if (sendFn) sendFn("REJECTED:SHOW:ESTOP_INTERRUPTED_PAUSE");
       return false;
     }
     if (rt.state == SHOW_STATE_EMERGENCY_STOP) {
@@ -453,6 +669,10 @@ struct ShowRuntimeOwner {
         (legacy && legacy->emergency == EmergencyState::Active);
 
     timeline.Stop();
+    // A stop is a deliberate end: it clears the ESTOP-interrupted-pause
+    // latch (the next show starts fresh from handleRun).
+    estopInterruptedPause = false;
+    decorativeReportedMask = 0;
     syncFromTimeline();
     rt.aborted = (rt.state == SHOW_STATE_RUNNING || rt.state == SHOW_STATE_PAUSED ||
                   rt.state == SHOW_STATE_EMERGENCY_STOP) ? 1 : 0;
@@ -490,8 +710,17 @@ struct ShowRuntimeOwner {
 
   void onEmergencyStop(uint32_t nowMs, ShowEngineState *legacy) {
     /* Preserve cue + elapsed — pause only. Safety routing stays in .ino. */
+    // Round-2 pause/resume: only a pause that was ALREADY active when
+    // ESTOP fired latches RESUME off. A running show paused by the
+    // ESTOP itself keeps the existing recovery path (clear, then the
+    // operator resumes deliberately). onEmergencyCleared deliberately
+    // does NOT clear the latch.
+    const bool wasPaused = timeline.state() == TimelinePlayState::Paused;
     if (timeline.state() == TimelinePlayState::Running) {
       timeline.Pause();
+    }
+    if (wasPaused) {
+      estopInterruptedPause = true;
     }
     if (legacy) legacy->emergency = EmergencyState::Active;
     syncFromTimeline();

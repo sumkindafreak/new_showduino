@@ -43,6 +43,19 @@ public:
   bool AddMemoryCue(uint32_t timeMs, const char *command) {
     if (!memLoadActive || !command || !command[0]) return false;
     if (memLoadCount >= TIMELINE_MAX_CUES) return false;
+    // Round-2 retry deduplication (AUD-C01 / B-CUE-4): a replayed
+    // SHOW:TL:C line — same time, same command — is a duplicate
+    // delivery of a cue already staged, not a second cue. Accept it
+    // (the sender's retry succeeded) without appending again, so a
+    // retried upload can never double-fire a cue. A cue at the same
+    // time with a different command is a different cue and is kept.
+    for (uint16_t i = 0; i < memLoadCount; ++i) {
+      if (loadingCues[i].timeMs == timeMs &&
+          strncmp(loadingCues[i].command, command, TIMELINE_CMD_LEN) == 0) {
+        Serial.println("[Timeline] duplicate staged cue ignored");
+        return true;
+      }
+    }
     if (!ensureLoadingCapacity(memLoadCount + 1)) return false;
     loadingCues[memLoadCount].timeMs = timeMs;
     strncpy(loadingCues[memLoadCount].command, command, TIMELINE_CMD_LEN - 1);
@@ -189,6 +202,14 @@ public:
   }
 
   void setDispatch(TimelineDispatchFn fn) { dispatchFn = fn; }
+
+  // Dispatch one command immediately, outside cue order. Used by
+  // ShowRuntimeOwner scene-state reconstruction (AUD-H24): latched-state cues
+  // from before a STARTAT point are re-sent verbatim (or rewritten by the
+  // caller) so the scene starts with its latched outputs in place.
+  void dispatchNow(const char *command) {
+    if (dispatchFn && command && command[0]) dispatchFn(command);
+  }
 
   void setShowName(const char *name) {
     strncpy(showName, name ? name : "", sizeof(showName) - 1);

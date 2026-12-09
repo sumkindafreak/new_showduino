@@ -6,12 +6,20 @@
 #include "EspNowPixelTransport.h"
 #include "../BoardConfig.h"
 #include "../../../protocol/showduino_pixel_node.h"
+#include "../../../protocol/showduino_cue_dedup.h"
+#include "../../../protocol/showduino_show_clock.h"
 #include "../../../protocol/showduino_log.h"
 #include "../../../protocol/showduino_node_packet.h"
 
 static uint32_t sLastAnnounce = 0;
 static uint32_t sActiveSeq = 0;
 static uint32_t sApDueMs = 0;
+// Round-2 retry deduplication + show clock (pause/resume). The dedup
+// table is per node: a retried theatrical cue re-sends its ACCEPTED
+// without executing again, so a lost ACK can never restart a segment
+// or resurrect a stopped one.
+static ShowduinoCueDedup::CueDedup sDedup;
+static ShowduinoShowClock::ShowClock sShowClock;
 
 static void requestSoftAp() {
   if (!sApDueMs) sApDueMs = millis() + 400UL;
@@ -118,6 +126,69 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
   ShowduinoPixelNodeState st = pixelNodeStateDisplay();
   if (pixelEngineEmergency()) st = SHOWDUINO_PIXEL_ST_EMERGENCY;
 
+  // Round-2 pause/resume: show-clock commands arrive as
+  // PIXEL:SHOW:CLOCK|PAUSE|RESUME:<showMs> (P4 broadcast, one ROUTE
+  // per node). They run before the ownership gate: a pause must work
+  // even when the node has not seen a fresh grant, and a resume must
+  // never be gated behind ownership. Emergency refuses them (a pause
+  // must never mask an ESTOP); a pause interrupted by ESTOP stays
+  // refused after the clear until a fresh show (SHOW:CLOCK:0).
+  if (!strncmp(work, "PIXEL:SHOW:", 11)) {
+    const char *bare = work + 6;  // "SHOW:PAUSE:<showMs>"
+    uint32_t showMs = 0;
+    const bool emergency = pixelEngineEmergency();
+    if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:PAUSE:", &showMs)) {
+      char line[64];
+      // A repeated PAUSE (lost ACK, P4 retry) re-asserts the freeze
+      // instead of failing: both the clock and the engine are already
+      // paused, so report PAUSED again.
+      if (sShowClock.paused && pixelEngineShowPaused()) {
+        sShowClock.pause(showMs, millis(), emergency);
+        snprintf(line, sizeof(line), "PIXEL:SHOW:PAUSED:%lu", (unsigned long)showMs);
+      } else if (sShowClock.pause(showMs, millis(), emergency) &&
+                 pixelEngineOnShowPaused(millis())) {
+        snprintf(line, sizeof(line), "PIXEL:SHOW:PAUSED:%lu", (unsigned long)showMs);
+      } else {
+        // Either half refused: roll the clock back out of pause so the
+        // two cannot disagree about whether the show is frozen.
+        if (sShowClock.paused) sShowClock.resume(showMs, millis(), emergency);
+        snprintf(line, sizeof(line), "PIXEL:SHOW:PAUSE:REJECTED:EMERGENCY");
+      }
+      report(line, sequence);
+      return;
+    }
+    if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:RESUME:", &showMs)) {
+      char line[64];
+      if (sShowClock.estopWhilePaused) {
+        snprintf(line, sizeof(line),
+                 "PIXEL:SHOW:RESUME:REJECTED:ESTOP_INTERRUPTED_PAUSE");
+        report(line, sequence);
+        return;
+      }
+      if (sShowClock.resume(showMs, millis(), emergency) &&
+          pixelEngineOnShowResumed(millis())) {
+        snprintf(line, sizeof(line), "PIXEL:SHOW:RESUMED:%lu", (unsigned long)showMs);
+      } else if (!sShowClock.paused && !emergency) {
+        // Not paused (e.g. a repeated RESUME after a lost ACK): the
+        // clock already re-based, so this is a harmless no-op.
+        snprintf(line, sizeof(line), "PIXEL:SHOW:RESUMED:%lu", (unsigned long)showMs);
+      } else {
+        snprintf(line, sizeof(line), "PIXEL:SHOW:RESUME:REJECTED:EMERGENCY");
+      }
+      report(line, sequence);
+      return;
+    }
+    if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:CLOCK:", &showMs)) {
+      // Periodic sync: silent on success (every 5 s), loud on refusal.
+      if (!sShowClock.apply(bare, millis(), emergency)) {
+        report("PIXEL:SHOW:CLOCK:REJECTED:EMERGENCY", sequence);
+      }
+      return;
+    }
+    report("PIXEL:FAILED:0:BAD_COMMAND", sequence);
+    return;
+  }
+
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW &&
       (cmd == SHOWDUINO_PIXEL_CMD_OWN_GRANT || cmd == SHOWDUINO_PIXEL_CMD_STATUS ||
        showduino_pixel_cmd_theatrical(cmd))) {
@@ -147,6 +218,7 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
   if (cmd == SHOWDUINO_PIXEL_CMD_EMERGENCY_STOP) {
     pixelOwnerApplyEvent(SHOWDUINO_OWNER_EV_EMERGENCY_STOP);
     pixelEngineOnEmergency(true);
+    sShowClock.onEmergency(millis());
     pixelNodeStateSet(SHOWDUINO_PIXEL_ST_EMERGENCY);
     SD_LOGI("PIXEL", "EMERGENCY ACTIVE");
     char line[48];
@@ -159,6 +231,9 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
     pixelOwnerApplyEvent(SHOWDUINO_OWNER_EV_EMERGENCY_CLEAR);
     onOwnerEdges();
     pixelEngineOnEmergency(false);
+    // The clock latch is NOT cleared here on purpose: if ESTOP fired
+    // while paused, RESUME stays refused until a fresh show.
+    sShowClock.onEmergencyCleared();
     pixelEngineBlackout();
     SD_LOGI("PIXEL", "EMERGENCY CLEARED");
     if (pixelNodeState() != SHOWDUINO_PIXEL_ST_FAULT) {
@@ -219,9 +294,49 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
     SD_LOGI("PIXEL", "SEGMENT COMMAND");
   }
 
+  // Round-2 retry deduplication: a theatrical cue from a show with a
+  // non-zero seq that this node has already executed is a lost-ACK
+  // retry. Re-send PIXEL:ACCEPTED:<seq> without executing again, so a
+  // retried START cannot resurrect a segment whose STOP already fired
+  // and a retried STOP cannot cut a newer cue. A stale seq (same seq,
+  // different command, or older than the window) is never executed.
+  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence &&
+      showduino_pixel_cmd_theatrical(cmd)) {
+    const ShowduinoCueDedup::DedupResult seen =
+        sDedup.shouldExecute(sequence, work);
+    if (seen == ShowduinoCueDedup::DedupResult::Duplicate) {
+      char accepted[48];
+      snprintf(accepted, sizeof(accepted), "PIXEL:ACCEPTED:%lu",
+               (unsigned long)sequence);
+      report(accepted, sequence);
+      sActiveSeq = sequence;
+      return;
+    }
+    if (seen == ShowduinoCueDedup::DedupResult::Stale) {
+      char line[64];
+      snprintf(line, sizeof(line), "PIXEL:FAILED:%lu:STALE", (unsigned long)sequence);
+      report(line, sequence);
+      return;
+    }
+  }
+
   char reply[SHOWDUINO_NODE_COMMAND_MAX];
   if (pixelEngineHandleCommand(work, reply, sizeof(reply))) {
     if (reply[0]) report(reply, sequence);
+    // AUD-C01(b): per-cue delivery receipt. A theatrical command applied
+    // from a show reports PIXEL:ACCEPTED:<seq> so the P4 can tell a
+    // delivered cue from a lost one. Only show-origin commands get one:
+    // local/web commands carry seq 0 and have no P4 receipt waiting.
+    // ERROR/REJECTED replies are not ACCEPTED - the P4 already treats
+    // PIXEL:FAILED as a delivery failure.
+    if (reply[0] && origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence &&
+        showduino_pixel_cmd_theatrical(cmd) &&
+        strncmp(reply, "PIXEL:ERROR:", 12) != 0 &&
+        strncmp(reply, "PIXEL:REJECTED:", 15) != 0) {
+      char accepted[48];
+      snprintf(accepted, sizeof(accepted), "PIXEL:ACCEPTED:%lu", (unsigned long)sequence);
+      report(accepted, sequence);
+    }
     sActiveSeq = sequence;
     return;
   }
