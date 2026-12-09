@@ -1,4 +1,5 @@
 #include "PixelProtocol.h"
+#include "../../../protocol/showduino_reconcile_frames.h"
 #include "PixelEngine.h"
 #include "PixelNodeState.h"
 #include "PixelIdentity.h"
@@ -117,7 +118,7 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW) pixelNodeStateNoteComms();
   // AUD-M08 (Round 3): remember the last routed seq from the P4 for
   // the reconcile snapshot (LASTSEQ).
-  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence) sLastRoutedSeq = sequence;
+  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence && strcmp(command, "PIXEL:RECONCILE")) sLastRoutedSeq = sequence;
 
   char id[SHOWDUINO_PIXEL_ID_MAX + 1] = "";
   char inner[SHOWDUINO_NODE_COMMAND_MAX];
@@ -207,8 +208,9 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
   // even while the emergency is latched and before the ownership gate
   // — a node that just rebooted may not have its grant yet.
   if (!strcmp(work, "PIXEL:RECONCILE")) {
-    char line[160];
-    snprintf(line, sizeof(line),
+    if (!(origin == SHOWDUINO_CMD_ORIGIN_SHOW) || !sequence) return;
+    char line[ShowduinoReconcileFrames::kMaxSnapshot + 1];
+    const int formattedLength = snprintf(line, sizeof(line),
              "RECONCILE:SNAPSHOT:PIXEL:ID=%s:LASTSEQ=%lu:SHOWMS=%lu:EM=%u:CLOCK=1:"
              "SEGMENTS=%u:BRIGHTNESS=%u",
              pixelIdentityId(), (unsigned long)sLastRoutedSeq,
@@ -216,7 +218,9 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
              pixelEngineEmergency() ? 1u : 0u,
              (unsigned)pixelEngineActiveSegments(),
              (unsigned)pixelEngineGlobalBrightness());
-    report(line, sequence);
+    const bool sent = ShowduinoReconcileFrames::sendSnapshot(
+        line, formattedLength, sizeof(line), sequence, pixelEspNowSend);
+    if (!sent) Serial.println("[PIXEL] Reconcile snapshot refused or incomplete");
     return;
   }
 
