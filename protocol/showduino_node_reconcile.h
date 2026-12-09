@@ -275,6 +275,7 @@ inline bool parseSnapshot(const char *line, NodeSnapshot &out) {
   strcpy(buf, colon + 1);
   char *save = nullptr;
   bool sawId = false;
+  bool sawMosfetLevels = false;
   for (char *tok = strtok_r(buf, ":", &save); tok; tok = strtok_r(nullptr, ":", &save)) {
     char *eq = strchr(tok, '=');
     if (!eq || eq == tok) continue;  // unknown / keyless token: ignore
@@ -321,6 +322,11 @@ inline bool parseSnapshot(const char *line, NodeSnapshot &out) {
     } else if (!strcmp(key, "ACTIVE")) {
       out.lampActive = (val[0] == '1');
     } else if (!strcmp(key, "O")) {
+      if (sawMosfetLevels) {
+        strncpy(out.parseError, "DUPLICATE_LEVELS", sizeof(out.parseError) - 1);
+        return false;
+      }
+      sawMosfetLevels = true;
       // MOSFET levels "a,b,c,d" — each 0..100, else the whole field
       // is refused (a half-parsed level set must not drive a stop
       // decision for the wrong channel).
@@ -340,15 +346,21 @@ inline bool parseSnapshot(const char *line, NodeSnapshot &out) {
           ++q;
         }
       }
-      if (ok && *q == '\0') {
-        for (int i = 0; i < 4; ++i) out.mosfetLevels[i] = lv[i];
-        out.mosfetAnyOn = (lv[0] || lv[1] || lv[2] || lv[3]);
+      if (!ok || *q != '\0') {
+        strncpy(out.parseError, "BAD_LEVELS", sizeof(out.parseError) - 1);
+        return false;
       }
+      for (int i = 0; i < 4; ++i) out.mosfetLevels[i] = lv[i];
+      out.mosfetAnyOn = (lv[0] || lv[1] || lv[2] || lv[3]);
     }
     // Any other KEY is ignored: forward compatibility with newer nodes.
   }
   if (!sawId) {
     strncpy(out.parseError, "NO_ID", sizeof(out.parseError) - 1);
+    return false;
+  }
+  if (out.kind == NodeKind::Mosfet && !sawMosfetLevels) {
+    strncpy(out.parseError, "MISSING_LEVELS", sizeof(out.parseError) - 1);
     return false;
   }
   out.audioActive = !strcmp(out.audioState, "PLAYING") ||
