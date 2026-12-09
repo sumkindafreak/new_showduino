@@ -88,7 +88,7 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   // cancel physical effects even without a fresh grant. Emergency refuses them,
   // and a pause interrupted by ESTOP stays refused after the clear
   // until a fresh show (SHOW:CLOCK:0).
-  if (!strncmp(command, "MOSFET:SHOW:", 13)) {
+  if (!strncmp(command, "MOSFET:SHOW:", sizeof("MOSFET:SHOW:") - 1)) {
     if (origin != SHOWDUINO_CMD_ORIGIN_SHOW) {
       mosfetEspNowSend("MOSFET:SHOW:REJECTED:ORIGIN", sequence);
       return false;
