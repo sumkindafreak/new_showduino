@@ -63,3 +63,13 @@ g++ -std=c++17 -Wall -Wextra -I"$HERE/stubs" \
 # Audio execution token and monotonic sequence contract.
 g++ -std=c++17 -Wall -Wextra -o "$HERE/audio_execution_tests" "$HERE/test_audio_execution.cpp"
 "$HERE/audio_execution_tests"
+
+# Validator differential test (audit §11.3/§11.4): the standalone .shdo
+# validator (website repo, tools/shdo-validator/) must agree with the real
+# P4 compiler on every corpus file — error verdicts and, for accepted files,
+# exact cue counts. The diff script prints a skip note and exits 0 when no
+# website checkout is available (SHDO_VALIDATOR_CLI unset and no sibling
+# checkout); CI always provides one (see .github/workflows/shdo-host-tests.yml).
+g++ -std=c++17 -Wall -Wextra -I"$HERE/../../protocol" \
+  -o "$HERE/shdo_compile_cli" "$HERE/shdo_compile_cli.cpp"
+node "$HERE/shdo_validator_diff.cjs" --expect "$HERE/shdo_validator_expectations.json"
