@@ -230,40 +230,40 @@ int main() {
     CHECK(!clock.paused);
   }
 
-  // ---- 4. MOSFET engine pause/resume shifts deadlines -----------------
+  // ---- 4. Physical MOSFET effects cancel on pause; no automatic restore ----
   {
-    // The pure engine gains pause/resume in protocol/showduino_mosfet_engine.h:
-    // a fade in progress must continue from its frozen level, and a pulse
-    // must not expire while paused.
     ShowduinoMosfetEngine eng;
     uint8_t levels[4] = {};
-    // writeFn is null: engine still tracks levels internally.
     showduino_mosfet_engine_begin(&eng, nullptr);
     CHECK(showduino_mosfet_engine_fade(&eng, 1, 100, 1000, 1000) != 0);
-    showduino_mosfet_engine_tick(&eng, 1500);  // halfway: level 50
+    showduino_mosfet_engine_tick(&eng, 1500);
     showduino_mosfet_engine_levels(&eng, levels);
     CHECK(levels[0] == 50);
-    showduino_mosfet_engine_pause(&eng, 1500);
-    showduino_mosfet_engine_tick(&eng, 9000);  // wall time runs on, frozen
+    CHECK(showduino_mosfet_engine_pulse(&eng, 2, 80, 1000, 1500) != 0);
+    CHECK(showduino_mosfet_engine_on(&eng, 3) != 0);
+    showduino_mosfet_engine_pause(&eng, 1600);
+    CHECK(showduino_mosfet_engine_show_paused(&eng));
     showduino_mosfet_engine_levels(&eng, levels);
-    CHECK(levels[0] == 50);  // tick while paused changes nothing
-    showduino_mosfet_engine_resume(&eng, 9000);  // 7500 ms paused
-    showduino_mosfet_engine_tick(&eng, 9500);    // 500 ms after resume
+    CHECK(levels[0] == 0 && levels[1] == 0 && levels[2] == 0 && levels[3] == 0);
+    CHECK(!showduino_mosfet_engine_on(&eng, 1));
+    CHECK(!showduino_mosfet_engine_pulse(&eng, 2, 80, 1000, 1700));
+    CHECK(!showduino_mosfet_engine_fade(&eng, 3, 100, 500, 1800));
+    CHECK(showduino_mosfet_engine_off(&eng, 4));
+    showduino_mosfet_engine_tick(&eng, 20000);
+    showduino_mosfet_engine_pause(&eng, 21000);
+    showduino_mosfet_engine_resume(&eng, 22000);
+    CHECK(!showduino_mosfet_engine_show_paused(&eng));
+    showduino_mosfet_engine_tick(&eng, 23000);
     showduino_mosfet_engine_levels(&eng, levels);
-    CHECK(levels[0] == 100);  // fade completed on show time, not wall time
-    // Pulse: deadline shifts by the paused duration.
-    CHECK(showduino_mosfet_engine_pulse(&eng, 2, 80, 1000, 10000) != 0);
-    showduino_mosfet_engine_pause(&eng, 10500);
-    showduino_mosfet_engine_tick(&eng, 20000);  // would have expired at 11000
-    showduino_mosfet_engine_levels(&eng, levels);
-    CHECK(levels[1] == 80);  // still on: pulse frozen
-    showduino_mosfet_engine_resume(&eng, 20000);
-    showduino_mosfet_engine_tick(&eng, 20499);  // 499 ms of show time left
+    CHECK(levels[0] == 0 && levels[1] == 0 && levels[2] == 0 && levels[3] == 0);
+    CHECK(showduino_mosfet_engine_pulse(&eng, 2, 80, 1000, 23000) != 0);
+    showduino_mosfet_engine_resume(&eng, 23001); // duplicate resume must not alter a fresh cue
+    showduino_mosfet_engine_tick(&eng, 23999);
     showduino_mosfet_engine_levels(&eng, levels);
     CHECK(levels[1] == 80);
-    showduino_mosfet_engine_tick(&eng, 20500);
+    showduino_mosfet_engine_tick(&eng, 24000);
     showduino_mosfet_engine_levels(&eng, levels);
-    CHECK(levels[1] == 0);  // expires on show time
+    CHECK(levels[1] == 0);
   }
 
   printf("PASS: cue policy (%d checks): classes, retries, failure actions, "
