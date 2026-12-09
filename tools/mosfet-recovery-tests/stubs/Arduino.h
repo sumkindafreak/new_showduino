@@ -13,6 +13,7 @@ template<class... T> inline void testLog(T...){}
 #define SD_LOGI(...) testLog(__VA_ARGS__)
 #define SD_LOGW(...) testLog(__VA_ARGS__)
 #define SD_LOGT(...) testLog(__VA_ARGS__)
+#define SD_LOGD(...) testLog(__VA_ARGS__)
 inline uint32_t testNow=1;
 inline uint32_t millis(){return testNow;}
 enum {OUTPUT=1,LOW=0,HIGH=1};
