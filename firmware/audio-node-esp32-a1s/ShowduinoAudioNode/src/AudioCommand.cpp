@@ -1,4 +1,5 @@
 #include "AudioCommand.h"
+#include "../../../protocol/showduino_reconcile_frames.h"
 #include "AudioPixelEngine.h"
 #include "AudioCodec.h"
 #include "AudioPlayback.h"
@@ -480,7 +481,7 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW) audioNodeStateNoteComms();
   // AUD-M08 (Round 3): remember the last routed seq from the P4 for
   // the reconcile snapshot (LASTSEQ).
-  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence) sLastRoutedSeq = sequence;
+  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence && strcmp(command, "AUDIO:NODE:RECONCILE")) sLastRoutedSeq = sequence;
   if (handleSoundCommand(command, sequence, origin)) return;
 
   // Round-2 pause/resume: show-clock commands arrive unwrapped as
@@ -544,10 +545,11 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
   // emergency flag, playback state + asset, and its GPIO22 pixel
   // segment count.
   if (!strcmp(command, "AUDIO:NODE:RECONCILE")) {
+    if (!(origin == SHOWDUINO_CMD_ORIGIN_SHOW) || !sequence) return;
     char mac[24];
-    char line[192];
+    char line[ShowduinoReconcileFrames::kMaxSnapshot + 1];
     audioEspNowMacString(mac, sizeof(mac));
-    snprintf(line, sizeof(line),
+    const int formattedLength = snprintf(line, sizeof(line),
              "RECONCILE:SNAPSHOT:AUDIO:ID=%s:LASTSEQ=%lu:SHOWMS=%lu:EM=%u:CLOCK=1:"
              "STATE=%s:ASSET=%s:PIXSEG=%u",
              mac, (unsigned long)sLastRoutedSeq,
@@ -555,7 +557,9 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
              audioNodeState() == SHOWDUINO_AUDIO_ST_EMERGENCY ? 1u : 0u,
              audioNodeStateName(), sActiveRel[0] ? sActiveRel : "-",
              (unsigned)audioPixelEngineActiveSegments());
-    report(line, sequence);
+    const bool sent = ShowduinoReconcileFrames::sendSnapshot(
+        line, formattedLength, sizeof(line), sequence, audioEspNowSend);
+    if (!sent) Serial.println("[AUDIO] Reconcile snapshot refused or incomplete");
     return;
   }
 
