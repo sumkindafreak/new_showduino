@@ -77,6 +77,11 @@ g++ -std=c++17 -Wall -Wextra -I"$HERE/../../protocol" \
   -o "$HERE/node_reconcile_tests" "$HERE/test_node_reconcile.cpp"
 "$HERE/node_reconcile_tests"
 
+# Bounded snapshot framing: existing ESP-NOW packet, request, ordering and integrity.
+g++ -std=c++17 -Wall -Wextra -Werror -I"$HERE/../../protocol" \
+  -o "$HERE/reconcile_frame_tests" "$HERE/test_reconcile_frames.cpp"
+"$HERE/reconcile_frame_tests"
+
 # Validator differential test (audit §11.3/§11.4): the standalone .shdo
 # validator (website repo, tools/shdo-validator/) must agree with the real
 # P4 compiler on every corpus file — error verdicts and, for accepted files,
