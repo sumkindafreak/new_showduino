@@ -80,7 +80,7 @@ jobs:
             --build-path "$RUNNER_TEMP/reference-build" "$sketch" 2>&1 | tee compile.log
           arduino-cli core list > toolchain.txt
           arduino-cli lib list >> toolchain.txt
-      - name: Retain build and partition evidence only
+      - name: Retain candidate binaries and build evidence (no flash)
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -90,4 +90,7 @@ jobs:
             toolchain.txt
             ${{ runner.temp }}/reference-build/build.options.json
             ${{ runner.temp }}/reference-build/partitions.csv
+            ${{ runner.temp }}/reference-build/*.bin
+            ${{ runner.temp }}/reference-build/*.elf
+            ${{ runner.temp }}/reference-build/flash_args
           if-no-files-found: warn

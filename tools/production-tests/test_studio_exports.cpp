@@ -3,9 +3,12 @@
 // fixtures/studio-phase3/*.shdo were written by the website's own packager
 // (showduino.com tests/fixtures/p4-parity/shows.cjs at commit 2399056). expected.tsv is
 // what shdoCompile() on integration/flashed-baseline-shdo-20261102 (7e23730) returned for
-// each file, with ONE deliberate difference on this branch: pixel-sequential-same-output
+// each file, with TWO deliberate differences on this branch: pixel-sequential-same-output
 // now reuses segment 0 for its second cue instead of taking segment 1 (shared segment
-// rule, see test_pixel_segments.cpp). Every other line is the flashed-baseline output. This test proves the compiler in THIS tree gives the same status and the same
+// rule, see test_pixel_segments.cpp); and every audio clip now compiles to one atomic
+// PLAY/LOOP:<file>:VOL=<n> plus a per-clip STOP:<file> (AUD-H19 atomic volume, AUD-H06
+// per-clip STOP) instead of a separate VOLUME cue, a bare PLAY/LOOP and a bare STOP.
+// Every other line is the flashed-baseline output. This test proves the compiler in THIS tree gives the same status and the same
 // commands at the same times, and that every accepted show is then accepted by the P4's
 // own timeline loader (ProductionFormat.cpp).
 //
@@ -196,10 +199,12 @@ int main(int argc, char **argv) {
         "\"action\":{\"type\":\"audio\",\"params\":{\"file\":\"one.wav\",\"volume\":50},\"value\":\"ignored.wav\",\"notes\":\"\"}}]}";
     const Compiled first = compile(valueFirst);
     const Compiled last = compile(valueLast);
-    expect(first.status == SHDO_OK && first.count == 3, "action.value before params compiles");
-    expect(last.status == SHDO_OK && last.count == 3, "action.value after params compiles");
-    expect(first.status == SHDO_OK && std::strcmp(first.cues[1].command, "AUDIO:NODE:PLAY:one.wav") == 0, "value-first plays the file");
-    expect(last.status == SHDO_OK && std::strcmp(last.cues[1].command, "AUDIO:NODE:PLAY:one.wav") == 0, "params.file wins over a later value");
+    // AUD-H19: one atomic PLAY:<file>:VOL=<n> plus a per-clip STOP:<file> (2 cues),
+    // not a separate VOLUME cue, bare PLAY and bare STOP (3 cues).
+    expect(first.status == SHDO_OK && first.count == 2, "action.value before params compiles");
+    expect(last.status == SHDO_OK && last.count == 2, "action.value after params compiles");
+    expect(first.status == SHDO_OK && std::strcmp(first.cues[0].command, "AUDIO:NODE:PLAY:one.wav:VOL=50") == 0, "value-first plays the file");
+    expect(last.status == SHDO_OK && std::strcmp(last.cues[0].command, "AUDIO:NODE:PLAY:one.wav:VOL=50") == 0, "params.file wins over a later value");
   }
 
   // Damaged and hostile documents: refused, never a crash, never a partial timeline.

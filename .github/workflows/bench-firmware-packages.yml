@@ -1,0 +1,57 @@
+name: Bench firmware packages (USB only)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'firmware/**'
+      - 'protocol/**'
+      - 'web/**'
+      - 'tools/release/**'
+      - 'tools/embed-webui/**'
+      - '.github/workflows/bench-firmware-packages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # Only the named integration branch in this repository may produce bench packages.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chatgpt/release-integration-20261208'
+    name: USB package ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [p4, director, director-fastled, comms, audio, pixel, emergency, mosfet, lamp-s3, lamp-c3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.1.1'
+      - name: Build exact source and hash artifacts
+        run: |
+          arduino-cli config init
+          python3 tools/release/build_bench_candidate.py --install --targets "${{ matrix.target }}" --output "$RUNNER_TEMP/bench-package"
+      - name: Upload package and provenance (never flash)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.target }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/bench-package/manifest.json
+            ${{ runner.temp }}/bench-package/*/compile.log
+            ${{ runner.temp }}/bench-package/*/build/*.bin
+            ${{ runner.temp }}/bench-package/*/build/*.elf
+            ${{ runner.temp }}/bench-package/*/build/partitions.csv
+            ${{ runner.temp }}/bench-package/*/build/build.options.json
+            ${{ runner.temp }}/bench-package/*/build/flash_args
+            ${{ runner.temp }}/bench-package/embed-webui.log
+            ${{ runner.temp }}/bench-package/comms-source/tools/embed-webui/last-build.json
+            ${{ runner.temp }}/bench-package/comms-source/firmware/s3-comms-controller/ShowduinoS3CommsController/src/web/WebAssets.generated.h
+          if-no-files-found: warn
+          retention-days: 14

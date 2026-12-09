@@ -25,6 +25,7 @@ static uint32_t sLastAnnounce = 0;
 static uint32_t sApDueMs = 0;
 static uint32_t sVolume = SHOWDUINO_AUDIO_DEFAULT_VOLUME;
 static ShowduinoAudioPriority sPri = SHOWDUINO_AUDIO_PRI_AMBIENCE;
+static bool sActiveFromShow = false;
 static uint32_t sStartLatencyMs = 0;
 
 static bool sFadeOn = false;
@@ -119,6 +120,7 @@ static void stopPlaybackClear() {
   audioPlaybackStop();
   audioInputOnPlaybackStop();
   sActiveRel[0] = '\0';
+  sActiveFromShow = false;
 }
 
 static void failSafeStopMute(const char *why) {
@@ -159,7 +161,8 @@ static void onOwnerEdges() {
 }
 
 static bool startAsset(const char *rel, AudioPlayMode mode, uint32_t seq,
-                       bool fromShow, int fadeMs, int priIn, uint32_t repeatGapMs = 0) {
+                       bool fromShow, int fadeMs, int priIn, uint32_t repeatGapMs = 0,
+                       int volumeIn = -1) {
   char absPath[SHOWDUINO_AUDIO_PATH_MAX + 1];
   const ShowduinoAudioPathStatus ps =
       showduino_audio_resolve_asset_path(rel, absPath, sizeof(absPath));
@@ -187,7 +190,13 @@ static bool startAsset(const char *rel, AudioPlayMode mode, uint32_t seq,
   const ShowduinoAudioPriority incoming =
       (priIn >= 0) ? (ShowduinoAudioPriority)priIn : showduino_audio_priority_from_path(rel);
   if (audioPlaybackActive() || audioPlaybackPaused()) {
-    if (fromShow && !showduino_audio_can_preempt(sPri, incoming)) {
+    // AUD-H19: a timeline cue pre-empts timeline playback. The P4 already
+    // scheduled the takeover (and the compiler's emitEndStop suppression
+    // assumes the later clip takes over), so the path-priority gate must
+    // not reject show-vs-show overlaps. The gate still protects a
+    // manual/local track: a lower-priority timeline cue cannot cut it, and
+    // that rejection is reported loudly enough for the P4 to abort the show.
+    if (fromShow && !sActiveFromShow && !showduino_audio_can_preempt(sPri, incoming)) {
       char line[96];
       audioProtocolFormatRejected(line, sizeof(line), seq, SHOWDUINO_AUDIO_FAIL_BAD_COMMAND);
       report(line, seq);
@@ -221,6 +230,13 @@ static bool startAsset(const char *rel, AudioPlayMode mode, uint32_t seq,
   strncpy(sActiveRel, rel, sizeof(sActiveRel) - 1);
   sActiveSeq = seq;
   sPri = incoming;
+  sActiveFromShow = fromShow;
+  // AUD-H19: atomic PLAY volume. A :VOL= suffix on PLAY/LOOP applies the
+  // clip volume as part of the same command (same receipt, same queue
+  // slot), so playback can never start at the previous clip's volume.
+  // It has the same effect as a preceding VOLUME command, including
+  // persistence, and is reported the same way so the P4 stays in sync.
+  if (volumeIn >= 0) applyMaster((uint8_t)volumeIn, true);
   audioNodeStateSet(mode == AudioPlayMode::Loop ? SHOWDUINO_AUDIO_ST_LOOPING
                                                 : SHOWDUINO_AUDIO_ST_PLAYING);
   if (fadeMs < 0) fadeMs = (int)audioStorageConfig().fadeDefaultMs;
@@ -235,6 +251,11 @@ static bool startAsset(const char *rel, AudioPlayMode mode, uint32_t seq,
   char st[96];
   audioProtocolFormatStarted(st, sizeof(st), seq, sActiveRel);
   report(st, seq);
+  if (volumeIn >= 0) {
+    char vl[32];
+    snprintf(vl, sizeof(vl), "AUDIO:VOLUME:%d", volumeIn);
+    report(vl, seq);
+  }
   return true;
 }
 
@@ -526,6 +547,23 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
     return;
   }
   if (cmd == SHOWDUINO_AUDIO_CMD_STOP) {
+    // AUD-H06: per-clip STOP. A bare STOP stops whatever is playing (the
+    // historical behaviour, kept for manual stops, show reset and the
+    // emergency path). A tagged STOP ("AUDIO:NODE:STOP:<file>") stops only
+    // the clip it names: if a different asset is playing, the tag is
+    // ignored and the playing clip is left alone. The node still reports
+    // AUDIO:IDLE so the P4 execution receipt completes.
+    if (arg[0]) {
+      const char *tag = arg[0] == '/' ? arg + 1 : arg;
+      if ((audioPlaybackActive() || audioPlaybackPaused()) && sActiveRel[0] &&
+          strcmp(sActiveRel, tag) != 0) {
+        SD_LOGI("AUDIO", "Tagged STOP ignored: playing %s, tag %s", sActiveRel, tag);
+        char line[48];
+        snprintf(line, sizeof(line), "AUDIO:IDLE:%lu", (unsigned long)sequence);
+        report(line, sequence);
+        return;
+      }
+    }
     if (fadeMs > 0 && audioNodeState() != SHOWDUINO_AUDIO_ST_EMERGENCY &&
         (audioPlaybackActive() || audioPlaybackPaused())) {
       char acc[48];
@@ -655,7 +693,7 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
     const char *rel = arg[0] ? arg : SHOWDUINO_AUDIO_TEST_FILE;
     const bool started = startAsset(rel,
         cmd == SHOWDUINO_AUDIO_CMD_LOOP ? AudioPlayMode::Loop : AudioPlayMode::Once,
-        sequence, origin == SHOWDUINO_CMD_ORIGIN_SHOW, fadeMs, pri);
+        sequence, origin == SHOWDUINO_CMD_ORIGIN_SHOW, fadeMs, pri, 0, volume);
     if (assetStarted) *assetStarted = started;
   }
 }
