@@ -1,0 +1,82 @@
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include "../../protocol/showduino_reconcile_frames.h"
+#include "../../protocol/showduino_node_packet.h"
+
+using namespace ShowduinoReconcileFrames;
+int main() {
+  const char *s = "RECONCILE:SNAPSHOT:AUDIO:ID=AA:BB:CC:DD:EE:FF:LASTSEQ=4294967295:SHOWMS=4294967295:EM=0:CLOCK=1:STATE=LOOPING:ASSET=long_asset_name.wav:PIXSEG=2";
+  char frames[3][SHOWDUINO_NODE_COMMAND_MAX] = {};
+  char output[kMaxSnapshot + 1] = {};
+  const uint32_t request = 0x12345678;
+  const auto count = countParts(s);
+  assert(count == 3);
+  assert(sizeof(ShowduinoNodePacket) == 116);
+  assert(!encode(frames[0], sizeof(frames[0]), s, 0, 0));
+  for (uint8_t i = 0; i < count; ++i) {
+    assert(encode(frames[i], sizeof(frames[i]), s, request, i));
+    assert(strlen(frames[i]) <= 95);
+    ShowduinoNodePacket packet{};
+    showduino_node_packet_init(&packet, "AUDIO", request);
+    assert(showduino_node_set_command(&packet, frames[i]) == 0);
+  }
+  Receiver r;
+  assert(r.accept(frames[0], 1) == Result::Ignored);
+  r.begin(request, 0);
+  assert(r.accept(frames[0], 1) == Result::Partial);
+  assert(r.accept(frames[0], 2) == Result::Duplicate);
+  assert(!r.take(output, sizeof(output)));
+  assert(r.accept(frames[1], 3) == Result::Partial);
+  assert(r.accept(frames[2], 4) == Result::Complete);
+  assert(r.accept(frames[2], 5) == Result::Ignored);
+  assert(r.take(output, sizeof(output)) && !strcmp(output, s));
+  assert(!r.take(output, sizeof(output)));
+
+  r.begin(request, 0);
+  assert(r.accept(frames[1], 1) == Result::Rejected);
+  assert(!r.take(output, sizeof(output)));
+  r.begin(request + 1, 0);
+  assert(r.accept(frames[0], 1) == Result::Ignored);
+  r.begin(request, 0);
+  assert(r.accept(frames[0], 1) == Result::Partial);
+  assert(r.tick(2000));
+  assert(r.accept(frames[1], 2001) == Result::Ignored);
+  r.begin(request, 0xFFFFFF00u);
+  assert(!r.tick(0xFFFFFF01u));
+  assert(r.tick(0x00000800u));
+
+  r.begin(request, 0);
+  assert(r.accept(frames[0], 1) == Result::Partial);
+  assert(r.accept(frames[1], 2) == Result::Partial);
+  frames[2][kHeader] ^= 1;
+  assert(r.accept(frames[2], 3) == Result::Rejected);
+  assert(!r.take(output, sizeof(output)));
+  r.begin(request, 0);
+  assert(r.accept(frames[0], 1) == Result::Partial);
+  r.cancel();
+  assert(r.accept(frames[1], 2) == Result::Ignored);
+
+  char limit[kMaxSnapshot + 2];
+  memset(limit, 'x', sizeof(limit));
+  limit[kMaxSnapshot] = '\0';
+  assert(countParts(limit) == 3);
+  r.begin(request, 0);
+  for (uint8_t i = 0; i < 3; ++i) {
+    assert(encode(frames[i], sizeof(frames[i]), limit, request, i));
+    assert(r.accept(frames[i], i) ==
+           (i == 2 ? Result::Complete : Result::Partial));
+  }
+  assert(r.take(output, sizeof(output)) && !strcmp(output, limit));
+  limit[kMaxSnapshot] = 'x';
+  limit[kMaxSnapshot + 1] = '\0';
+  assert(countParts(limit) == 0);
+  assert(countParts("bad\nline") == 0);
+  assert(countParts("") == 0);
+  assert(countParts("short") == 1);
+  assert(encode(frames[0], sizeof(frames[0]), "short", request, 0));
+  r.begin(request, 0);
+  assert(r.accept(frames[0], 1) == Result::Complete);
+  assert(r.take(output, sizeof(output)) && !strcmp(output, "short"));
+  puts("PASS: reconciliation frames, existing packet size, integrity, ordering, timeout, replay, cancellation and bounds");
+}
