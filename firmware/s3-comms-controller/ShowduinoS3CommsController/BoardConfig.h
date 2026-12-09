@@ -74,6 +74,11 @@
 #define SHOWDUINO_COMMS_UART_BAUD      115200
 #define SHOWDUINO_COMMS_UART_CONFIG    SERIAL_8N1
 #define SHOWDUINO_COMMS_UART_RX_BUFFER 32768
+/* SUS-10: LINE_MAX (180) is deliberately below the P4's CMD_MAX (240)
+   and far above the 63-char wire-command cap enforced by the .shdo
+   compiler (SHDO_COMMAND_TOO_LONG) — no legitimate command can be
+   clipped by either limit. Over-long lines are dropped and counted
+   (CommsUart.cpp sDropped), never truncated or overflowed. */
 #define SHOWDUINO_COMMS_LINE_MAX       180
 #define SHOWDUINO_COMMS_LINK_TIMEOUT_MS 8000UL
 #define SHOWDUINO_COMMS_PING_TIMEOUT_MS 2000UL

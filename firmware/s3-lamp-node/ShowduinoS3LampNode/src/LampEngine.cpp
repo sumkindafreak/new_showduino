@@ -23,6 +23,13 @@ static float sLevel[SHOWDUINO_LAMP_PIXEL_COUNT];
 static float sTarget[SHOWDUINO_LAMP_PIXEL_COUNT];
 static uint32_t sWalk[SHOWDUINO_LAMP_PIXEL_COUNT];
 static bool sEmergency = false;
+// Round-2 pause/resume: while show-paused the service holds the last
+// frame (the carbide machine is not advanced). Same limitation as the
+// C3 lamp: the flame state machine is driven by wall-clock nowMs, so
+// its phase advances by the paused duration on resume — the frame is
+// frozen while paused, but the flame does not continue from the exact
+// frozen phase. See docs/pause-resume-protocol.md.
+static bool sShowPaused = false;
 static uint8_t sBri = SHOWDUINO_LAMP_DEFAULT_BRIGHTNESS;
 static uint8_t sR = 255, sG = 180, sB = 40;
 static uint8_t sSpeed = 50;
@@ -373,6 +380,10 @@ void lampEngineApplyTune() {
 }
 
 void lampEngineService() {
+  // Round-2 pause/resume: hold the last frame (do not advance the
+  // carbide machine). Emergency clears the pause in onEmergency, so
+  // a paused service never masks the emergency render.
+  if (sShowPaused) return;
   const uint32_t now = millis();
   sMach.nowMs = now;
   if (sJewelTestStep >= 0) {
@@ -596,6 +607,8 @@ bool lampEngineFlameLit() {
 
 void lampEngineOnEmergency(bool active) {
   sEmergency = active;
+  // Emergency overrides a show pause.
+  sShowPaused = false;
   sIdentify = -1;
   sJewelTestStep = -1;
   sBlowStress = 0;
@@ -617,6 +630,21 @@ void lampEngineOnEmergency(bool active) {
 }
 
 bool lampEngineEmergency() { return sEmergency; }
+
+// Round-2 pause/resume: freeze the flame frame while paused; resume
+// re-bases the machine clock so the next tick fires on schedule.
+bool lampEngineOnShowPaused(uint32_t /* nowMs */) {
+  if (sEmergency || sShowPaused) return false;
+  sShowPaused = true;
+  return true;
+}
+bool lampEngineOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return false;
+  sShowPaused = false;
+  sMach.nowMs = nowMs;
+  return true;
+}
+bool lampEngineShowPaused() { return sShowPaused; }
 
 void lampEngineFill(uint8_t r, uint8_t g, uint8_t b) {
   for (uint8_t i = 0; i < SHOWDUINO_LAMP_PIXEL_COUNT; i++) {

@@ -146,12 +146,81 @@ int main(int argc, char **argv) {
     bool leak = false;
     for (uint16_t i = 0; line.status == SHDO_OK && i < line.count; ++i) if (std::strncmp(line.cues[i].command, "PIXEL:SEGMENT:", 14) != 0) leak = true;
     expect(line.status == SHDO_OK && !leak, "a P4 line cue compiles only to PIXEL:SEGMENT commands");
+    // AUD-M24 (safety behaviour, not just routing): an ESTOP pixel cue
+    // must keep the ESTOP:NODE:PIXEL: prefix on EVERY command it
+    // produces — including the end STOP. A single command falling back
+    // to ordinary PIXEL: would play the effect on the wrong line and
+    // the Emergency Node would never see it.
+    const Compiled estop = compile(show(
+        "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":5000,"
+        "\"params\":{\"segment\":0,\"startPixel\":0,\"length\":4,\"effect\":\"SOLID\",\"blackoutAtEnd\":true}}",
+        "estop-node-pixels"));
+    expect(estop.status == SHDO_OK, "an ESTOP pixel cue compiles");
+    bool estopLeak = false;
+    bool estopStop = false;
+    for (uint16_t i = 0; estop.status == SHDO_OK && i < estop.count; ++i) {
+      if (std::strncmp(estop.cues[i].command, "ESTOP:NODE:PIXEL:", 17) != 0) estopLeak = true;
+      if (std::strcmp(estop.cues[i].command, "ESTOP:NODE:PIXEL:SEGMENT:0:STOP") == 0 && estop.cues[i].timeMs == 5000) estopStop = true;
+    }
+    expect(!estopLeak, "every command of an ESTOP pixel cue keeps the ESTOP:NODE:PIXEL: prefix");
+    expect(estopStop, "the ESTOP cue's end STOP is ESTOP-prefixed too");
     const char *raw[] = {"EMERGENCY:CLEAR", "EMERGENCY:STOP", "ESTOP:CLEAR", "ESTOP:NODE:CLEAR", "SHOW:START", "SHOW:STOP", "PRODUCTION:LOAD:other", "ROUTE:LAMP:IGNITE"};
     for (const char *command : raw) {
       const std::string doc = show(std::string("{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":0,\"command\":\"") + command + "\"}");
       expect(compile(doc).status == SHDO_UNSUPPORTED_ACTION, std::string("raw command ") + command + " is refused");
     }
     expect(compile(show(clip(0, 500, "\"segment\":0,"), "emergency-override")).status != SHDO_OK, "an unknown pixel route is refused");
+  }
+
+  // AUD-M28: with an undeclared region (no pixelCount in the binding)
+  // the range check falls back to the output maximum instead of being
+  // skipped — a clip beyond it is refused at compile time, not by the
+  // node at runtime with PIXEL:ERROR:RANGE.
+  {
+    const std::string far = "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":500,"
+        "\"params\":{\"segment\":0,\"startPixel\":600,\"length\":10,\"effect\":\"SOLID\"}}";
+    expect(compile(show(far, "pixel-node")).status != SHDO_OK,
+           "600..609 on an undeclared 512-pixel node line is refused");
+    const std::string edge = "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":500,"
+        "\"params\":{\"segment\":0,\"startPixel\":500,\"length\":12,\"effect\":\"SOLID\"}}";
+    expect(compile(show(edge, "pixel-node")).status == SHDO_OK,
+           "500..511 on an undeclared node line fits the 512 maximum");
+    const std::string p4far = "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":500,"
+        "\"params\":{\"segment\":0,\"startPixel\":1000,\"length\":100,\"effect\":\"SOLID\"}}";
+    expect(compile(show(p4far, "p4-show-pixels")).status != SHDO_OK,
+           "1000..1099 on an undeclared P4 line exceeds the 1024 maximum");
+    const std::string p4ok = "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":500,"
+        "\"params\":{\"segment\":0,\"startPixel\":1000,\"length\":24,\"effect\":\"SOLID\"}}";
+    expect(compile(show(p4ok, "p4-show-pixels")).status == SHDO_OK,
+           "1000..1023 on an undeclared P4 line fits the 1024 maximum");
+  }
+
+  // AUD-M31: a fade clip always states its fade time. A 2 s fade-in
+  // that then holds for 60 s is DURATION:60000 + FADE:2000; a fade clip
+  // without fadeMs states FADE:0 (fade over the cue duration, the old
+  // behaviour); a non-fade clip never emits FADE.
+  {
+    auto hasCmd = [](const Compiled &c, const char *cmd) {
+      for (uint16_t i = 0; c.status == SHDO_OK && i < c.count; ++i)
+        if (std::strcmp(c.cues[i].command, cmd) == 0) return true;
+      return false;
+    };
+    const std::string fade = "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":60000,"
+        "\"params\":{\"segment\":0,\"startPixel\":0,\"length\":4,\"effect\":\"FADE_IN\",\"fadeMs\":2000}}";
+    const Compiled f = compile(show(fade, "p4-show-pixels"));
+    expect(f.status == SHDO_OK, "a FADE_IN clip with fadeMs compiles");
+    expect(hasCmd(f, "PIXEL:SEGMENT:0:DURATION:60000"), "the fade clip keeps its 60 s duration");
+    expect(hasCmd(f, "PIXEL:SEGMENT:0:FADE:2000"), "the fade clip states its 2 s fade time");
+    const std::string noFade = "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":5000,"
+        "\"params\":{\"segment\":0,\"startPixel\":0,\"length\":4,\"effect\":\"FADE_OUT\"}}";
+    const Compiled nf = compile(show(noFade, "p4-show-pixels"));
+    expect(nf.status == SHDO_OK, "a FADE_OUT clip without fadeMs compiles");
+    expect(hasCmd(nf, "PIXEL:SEGMENT:0:FADE:0"), "a fade clip without fadeMs states FADE:0");
+    const std::string solid = "{\"type\":\"pixel\",\"targetDeviceId\":\"line\",\"startMs\":0,\"durationMs\":5000,"
+        "\"params\":{\"segment\":0,\"startPixel\":0,\"length\":4,\"effect\":\"SOLID\",\"fadeMs\":2000}}";
+    const Compiled s = compile(show(solid, "p4-show-pixels"));
+    expect(s.status == SHDO_OK, "a SOLID clip with fadeMs compiles");
+    expect(!hasCmd(s, "PIXEL:SEGMENT:0:FADE:2000"), "a non-fade clip never emits FADE");
   }
 
   std::printf("%s  Pixel segment policy: %d checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);

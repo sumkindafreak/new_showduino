@@ -26,7 +26,7 @@
 | Director JC8048W550C 800×480, GT911 SDA19/SCL20 | Director `BoardConfig.h`, `touch_lvgl.cpp` | CODE; PCB rev check |
 | Director OS2 shell disabled by default | Director `BoardConfig.h` `SHOWDUINO_OS2_SHELL=0` | CODE |
 | Display backlight off is not CPU deep sleep | Director `backlight.cpp` | CODE; wake test pending |
-| Programmable line default minimum 10 LEDs | `protocol/showduino_pixel_defaults.h` | CODE; valid saved larger count retained |
+| Programmable line default 10 LEDs for an uncommissioned line only; an explicitly commissioned count of 1..maximum is honoured as-is (AUD-M29) | `protocol/showduino_pixel_defaults.h` | CODE; valid saved count retained, including 1–9 |
 | Fixed indicators do not use 10 LED count | `docs/pixel-default-policy.md`; BoardConfigs | SOURCE/DOC; 1 Audio status, 2 Director, 4 MOSFET, 7 Lamp |
 
 ## Emergency and Locate

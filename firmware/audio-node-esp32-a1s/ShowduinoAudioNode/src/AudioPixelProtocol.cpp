@@ -6,12 +6,23 @@
 #include "EspNowNodeTransport.h"
 #include "../BoardConfig.h"
 #include "../../../protocol/showduino_pixel_node.h"
+#include "../../../protocol/showduino_cue_dedup.h"
+#include "../../../protocol/showduino_show_clock.h"
 #include "../../../protocol/showduino_log.h"
 #include "../../../protocol/showduino_node_packet.h"
 
 static uint32_t sLastAnnounce = 0;
 static uint32_t sActiveSeq = 0;
 static uint32_t sApDueMs = 0;
+// Round-2 retry deduplication + show clock. PARTIAL: the clock is
+// recorded and the ESTOP-interrupted-pause latch is honoured, but the
+// AudioPixelEngine has no pause freeze yet — a PIXEL:SHOW:PAUSE
+// records the show time and is acknowledged as RECORDED, never as
+// PAUSED, so no sender can mistake it for a frozen frame. Freezing
+// the audio-node pixel engine is a follow-up (see
+// docs/pause-resume-protocol.md).
+static ShowduinoCueDedup::CueDedup sDedup;
+static ShowduinoShowClock::ShowClock sShowClock;
 
 static void requestSoftAp() {
   if (!sApDueMs) sApDueMs = millis() + 400UL;
@@ -119,6 +130,51 @@ void audioPixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCm
   ShowduinoPixelNodeState st = audioPixelNodeStateDisplay();
   if (audioPixelEngineEmergency()) st = SHOWDUINO_PIXEL_ST_EMERGENCY;
 
+  // Round-2: show-clock commands (PIXEL:SHOW:PAUSE/RESUME/CLOCK).
+  // Recorded in the show clock before the ownership gate. PAUSE is
+  // acknowledged as RECORDED, not PAUSED — this engine has no freeze
+  // yet (see the PARTIAL note above). RESUME refused while the
+  // ESTOP-interrupted-pause latch is set, same as every other node.
+  {
+    const char *show = strstr(work, "SHOW:");
+    if (show && (show == work || show[-1] == ':')) {
+      const bool emergency = audioPixelEngineEmergency();
+      uint32_t showMs = 0;
+      if (ShowduinoShowClock::ShowClock::parseShowTime(show, "SHOW:PAUSE:", &showMs)) {
+        char line[64];
+        if (sShowClock.pause(showMs, millis(), emergency)) {
+          snprintf(line, sizeof(line), "PIXEL:SHOW:PAUSE:RECORDED:%lu",
+                   (unsigned long)showMs);
+        } else {
+          snprintf(line, sizeof(line), "PIXEL:SHOW:PAUSE:REJECTED:EMERGENCY");
+        }
+        report(line, sequence);
+        return;
+      }
+      if (ShowduinoShowClock::ShowClock::parseShowTime(show, "SHOW:RESUME:", &showMs)) {
+        char line[64];
+        if (sShowClock.estopWhilePaused) {
+          snprintf(line, sizeof(line),
+                   "PIXEL:SHOW:RESUME:REJECTED:ESTOP_INTERRUPTED_PAUSE");
+        } else if (sShowClock.resume(showMs, millis(), emergency)) {
+          snprintf(line, sizeof(line), "PIXEL:SHOW:RESUMED:%lu", (unsigned long)showMs);
+        } else {
+          snprintf(line, sizeof(line), "PIXEL:SHOW:RESUME:REJECTED:EMERGENCY");
+        }
+        report(line, sequence);
+        return;
+      }
+      if (ShowduinoShowClock::ShowClock::parseShowTime(show, "SHOW:CLOCK:", &showMs)) {
+        if (!sShowClock.apply(show, millis(), emergency)) {
+          report("PIXEL:SHOW:CLOCK:REJECTED:EMERGENCY", sequence);
+        }
+        return;
+      }
+      report("PIXEL:FAILED:0:BAD_COMMAND", sequence);
+      return;
+    }
+  }
+
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW &&
       (cmd == SHOWDUINO_PIXEL_CMD_OWN_GRANT || cmd == SHOWDUINO_PIXEL_CMD_STATUS ||
        showduino_pixel_cmd_theatrical(cmd))) {
@@ -153,6 +209,7 @@ void audioPixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCm
   if (cmd == SHOWDUINO_PIXEL_CMD_EMERGENCY_STOP) {
     audioPixelOwnerApplyEvent(SHOWDUINO_OWNER_EV_EMERGENCY_STOP);
     audioPixelEngineOnEmergency(true);
+    sShowClock.onEmergency(millis());
     audioPixelNodeStateSet(SHOWDUINO_PIXEL_ST_EMERGENCY);
     SD_LOGI("PIXEL", "EMERGENCY ACTIVE");
     char line[48];
@@ -165,6 +222,9 @@ void audioPixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCm
     audioPixelOwnerApplyEvent(SHOWDUINO_OWNER_EV_EMERGENCY_CLEAR);
     onOwnerEdges();
     audioPixelEngineOnEmergency(false);
+    // The clock latch is NOT cleared here on purpose: if ESTOP fired
+    // while paused, RESUME stays refused until a fresh show.
+    sShowClock.onEmergencyCleared();
     audioPixelEngineBlackout();
     SD_LOGI("PIXEL", "EMERGENCY CLEARED");
     if (audioPixelNodeState() != SHOWDUINO_PIXEL_ST_FAULT) {
@@ -226,12 +286,48 @@ void audioPixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCm
     SD_LOGI("PIXEL", "SEGMENT COMMAND");
   }
 
+  // Round-2 retry deduplication: a show-origin theatrical cue with a
+  // non-zero seq this line already executed is a lost-ACK retry.
+  // Re-send PIXEL:ACCEPTED without re-executing the effect. A stale
+  // seq is never executed. EMERGENCY_STOP / EMERGENCY_CLEAR are never
+  // deduplicated (P4 resends them every reconciliation tick).
+  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence &&
+      showduino_pixel_cmd_theatrical(cmd)) {
+    const ShowduinoCueDedup::DedupResult seen =
+        sDedup.shouldExecute(sequence, work);
+    if (seen == ShowduinoCueDedup::DedupResult::Duplicate) {
+      char accepted[48];
+      snprintf(accepted, sizeof(accepted), "PIXEL:ACCEPTED:%lu", (unsigned long)sequence);
+      report(accepted, sequence);
+      return;
+    }
+    if (seen == ShowduinoCueDedup::DedupResult::Stale) {
+      char line[64];
+      snprintf(line, sizeof(line), "PIXEL:FAILED:%lu:STALE", (unsigned long)sequence);
+      report(line, sequence);
+      return;
+    }
+  }
+
   char reply[SHOWDUINO_NODE_COMMAND_MAX];
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW) {
     SD_LOGI("PIXEL", "RX: %s", work);
   }
   if (audioPixelEngineHandleCommand(work, reply, sizeof(reply))) {
     if (reply[0]) report(reply, sequence);
+    // AUD-C01(b): per-cue delivery receipt, same wire format as the C3
+    // Pixel Node. The P4-side tracking for Audio Node pixel reports is
+    // a flagged follow-up (audioNodeLinkHandleReport only handles
+    // PIXEL:STATUS:/CAPS: today); emitting the receipt now keeps the
+    // wire format identical so that follow-up is P4-only.
+    if (reply[0] && origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence &&
+        showduino_pixel_cmd_theatrical(cmd) &&
+        strncmp(reply, "PIXEL:ERROR:", 12) != 0 &&
+        strncmp(reply, "PIXEL:REJECTED:", 15) != 0) {
+      char accepted[48];
+      snprintf(accepted, sizeof(accepted), "PIXEL:ACCEPTED:%lu", (unsigned long)sequence);
+      report(accepted, sequence);
+    }
     sActiveSeq = sequence;
     return;
   }

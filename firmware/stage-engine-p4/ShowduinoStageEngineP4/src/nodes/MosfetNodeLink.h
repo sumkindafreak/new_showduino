@@ -30,6 +30,10 @@ void mosfetNodeLinkLoop();
 bool mosfetNodeLinkHandleReport(const char *line);
 bool mosfetNodeLinkHandleCommand(const char *command, char *reply, size_t replyLen);
 void mosfetNodeLinkOnEmergency(bool active);
+// Round-2 pause/resume: broadcast a show-clock command (kind "CLOCK",
+// "PAUSE" or "RESUME", show time in ms) to every known MOSFET node as
+// MOSFET:SHOW:<kind>:<showMs>. Idempotent, no receipt tracked.
+void mosfetNodeLinkBroadcastShow(const char *kind, uint32_t showMs);
 void mosfetNodeLinkAllOff(const char *reason);
 void mosfetNodeLinkPublishToDirector();
 uint8_t mosfetNodeLinkOnlineCount();

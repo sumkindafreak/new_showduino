@@ -187,6 +187,8 @@
     {
       "id": "cue-001",
       "trackId": "track-story",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-001",
       "name": "SCENE Machine awakening",
       "type": "log",
       "startMs": 0,
@@ -200,6 +202,8 @@
     {
       "id": "cue-002",
       "trackId": "track-story",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-002",
       "name": "SCENE Pressure and radio checks",
       "type": "log",
       "startMs": 18000,
@@ -213,6 +217,8 @@
     {
       "id": "cue-003",
       "trackId": "track-story",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-003",
       "name": "SCENE First departure",
       "type": "log",
       "startMs": 44000,
@@ -226,6 +232,8 @@
     {
       "id": "cue-004",
       "trackId": "track-story",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-004",
       "name": "SCENE Prehistoric arrival",
       "type": "log",
       "startMs": 74000,
@@ -239,6 +247,8 @@
     {
       "id": "cue-005",
       "trackId": "track-story",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-005",
       "name": "SCENE Second departure",
       "type": "log",
       "startMs": 100000,
@@ -252,6 +262,8 @@
     {
       "id": "cue-006",
       "trackId": "track-story",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-006",
       "name": "SCENE Underwater arrival",
       "type": "log",
       "startMs": 130000,
@@ -265,6 +277,8 @@
     {
       "id": "cue-007",
       "trackId": "track-story",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-007",
       "name": "SCENE Third departure - power failing",
       "type": "log",
       "startMs": 156000,
@@ -278,6 +292,8 @@
     {
       "id": "cue-008",
       "trackId": "track-story",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-008",
       "name": "SCENE Electrical jolt",
       "type": "log",
       "startMs": 172000,
@@ -291,6 +307,8 @@
     {
       "id": "cue-009",
       "trackId": "track-story",
+      "sceneId": "scene-09-power-lost",
+      "cueId": "cue-009",
       "name": "Power lost",
       "type": "log",
       "startMs": 178000,
@@ -304,6 +322,8 @@
     {
       "id": "cue-010",
       "trackId": "track-story",
+      "sceneId": "scene-09-power-lost",
+      "cueId": "cue-010",
       "name": "End of journey",
       "type": "log",
       "startMs": 180000,
@@ -317,6 +337,8 @@
     {
       "id": "cue-011",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-011",
       "name": "p4-show-pixels - Machine awakening",
       "type": "pixel",
       "startMs": 0,
@@ -328,7 +350,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 255,
           "g": 100,
           "b": 20,
@@ -345,6 +366,8 @@
     {
       "id": "cue-012",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-012",
       "name": "p4-show-pixels - Pressure and radio checks",
       "type": "pixel",
       "startMs": 18000,
@@ -356,7 +379,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 40,
           "g": 255,
           "b": 100,
@@ -373,6 +395,8 @@
     {
       "id": "cue-013",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-013",
       "name": "p4-show-pixels - First departure",
       "type": "pixel",
       "startMs": 44000,
@@ -384,7 +408,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 70,
           "g": 70,
           "b": 255,
@@ -401,6 +424,8 @@
     {
       "id": "cue-014",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-014",
       "name": "p4-show-pixels - Prehistoric arrival",
       "type": "pixel",
       "startMs": 74000,
@@ -412,7 +437,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 10,
           "g": 180,
           "b": 40,
@@ -429,6 +453,8 @@
     {
       "id": "cue-015",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-015",
       "name": "p4-show-pixels - Second departure",
       "type": "pixel",
       "startMs": 100000,
@@ -440,7 +466,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 20,
           "g": 110,
           "b": 255,
@@ -457,6 +482,8 @@
     {
       "id": "cue-016",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-016",
       "name": "p4-show-pixels - Underwater arrival",
       "type": "pixel",
       "startMs": 130000,
@@ -468,7 +495,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 0,
           "g": 70,
           "b": 255,
@@ -485,6 +511,8 @@
     {
       "id": "cue-017",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-017",
       "name": "p4-show-pixels - Third departure - power failing",
       "type": "pixel",
       "startMs": 156000,
@@ -496,7 +524,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 255,
           "g": 20,
           "b": 0,
@@ -513,6 +540,8 @@
     {
       "id": "cue-018",
       "trackId": "track-p4-pixels",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-018",
       "name": "p4-show-pixels - Electrical jolt",
       "type": "pixel",
       "startMs": 172000,
@@ -524,7 +553,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 210,
           "g": 230,
           "b": 255,
@@ -541,6 +569,8 @@
     {
       "id": "cue-019",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-019",
       "name": "pixel-node-1 - Machine awakening",
       "type": "pixel",
       "startMs": 0,
@@ -552,7 +582,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 255,
           "g": 100,
           "b": 20,
@@ -569,6 +598,8 @@
     {
       "id": "cue-020",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-020",
       "name": "pixel-node-1 - Pressure and radio checks",
       "type": "pixel",
       "startMs": 18000,
@@ -580,7 +611,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 40,
           "g": 255,
           "b": 100,
@@ -597,6 +627,8 @@
     {
       "id": "cue-021",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-021",
       "name": "pixel-node-1 - First departure",
       "type": "pixel",
       "startMs": 44000,
@@ -608,7 +640,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 70,
           "g": 70,
           "b": 255,
@@ -625,6 +656,8 @@
     {
       "id": "cue-022",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-022",
       "name": "pixel-node-1 - Prehistoric arrival",
       "type": "pixel",
       "startMs": 74000,
@@ -636,7 +669,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 10,
           "g": 180,
           "b": 40,
@@ -653,6 +685,8 @@
     {
       "id": "cue-023",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-023",
       "name": "pixel-node-1 - Second departure",
       "type": "pixel",
       "startMs": 100000,
@@ -664,7 +698,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 20,
           "g": 110,
           "b": 255,
@@ -681,6 +714,8 @@
     {
       "id": "cue-024",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-024",
       "name": "pixel-node-1 - Underwater arrival",
       "type": "pixel",
       "startMs": 130000,
@@ -692,7 +727,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 0,
           "g": 70,
           "b": 255,
@@ -709,6 +743,8 @@
     {
       "id": "cue-025",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-025",
       "name": "pixel-node-1 - Third departure - power failing",
       "type": "pixel",
       "startMs": 156000,
@@ -720,7 +756,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 255,
           "g": 20,
           "b": 0,
@@ -737,6 +772,8 @@
     {
       "id": "cue-026",
       "trackId": "track-pixel-node",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-026",
       "name": "pixel-node-1 - Electrical jolt",
       "type": "pixel",
       "startMs": 172000,
@@ -748,7 +785,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 210,
           "g": 230,
           "b": 255,
@@ -765,6 +801,8 @@
     {
       "id": "cue-027",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-027",
       "name": "audio-node-pixels - Machine awakening",
       "type": "pixel",
       "startMs": 0,
@@ -776,7 +814,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 255,
           "g": 100,
           "b": 20,
@@ -793,6 +830,8 @@
     {
       "id": "cue-028",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-028",
       "name": "audio-node-pixels - Pressure and radio checks",
       "type": "pixel",
       "startMs": 18000,
@@ -804,7 +843,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 40,
           "g": 255,
           "b": 100,
@@ -821,6 +859,8 @@
     {
       "id": "cue-029",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-029",
       "name": "audio-node-pixels - First departure",
       "type": "pixel",
       "startMs": 44000,
@@ -832,7 +872,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 70,
           "g": 70,
           "b": 255,
@@ -849,6 +888,8 @@
     {
       "id": "cue-030",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-030",
       "name": "audio-node-pixels - Prehistoric arrival",
       "type": "pixel",
       "startMs": 74000,
@@ -860,7 +901,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 10,
           "g": 180,
           "b": 40,
@@ -877,6 +917,8 @@
     {
       "id": "cue-031",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-031",
       "name": "audio-node-pixels - Second departure",
       "type": "pixel",
       "startMs": 100000,
@@ -888,7 +930,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 20,
           "g": 110,
           "b": 255,
@@ -905,6 +946,8 @@
     {
       "id": "cue-032",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-032",
       "name": "audio-node-pixels - Underwater arrival",
       "type": "pixel",
       "startMs": 130000,
@@ -916,7 +959,6 @@
           "effect": "BREATHE",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 0,
           "g": 70,
           "b": 255,
@@ -933,6 +975,8 @@
     {
       "id": "cue-033",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-033",
       "name": "audio-node-pixels - Third departure - power failing",
       "type": "pixel",
       "startMs": 156000,
@@ -944,7 +988,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 255,
           "g": 20,
           "b": 0,
@@ -961,6 +1004,8 @@
     {
       "id": "cue-034",
       "trackId": "track-audio-pixels",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-034",
       "name": "audio-node-pixels - Electrical jolt",
       "type": "pixel",
       "startMs": 172000,
@@ -972,7 +1017,6 @@
           "effect": "FLICKER",
           "startPixel": 0,
           "count": 10,
-          "length": 10,
           "r": 210,
           "g": 230,
           "b": 255,
@@ -989,6 +1033,8 @@
     {
       "id": "cue-035",
       "trackId": "track-audio",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-035",
       "name": "Machine boot",
       "type": "audio",
       "startMs": 0,
@@ -1008,6 +1054,8 @@
     {
       "id": "cue-036",
       "trackId": "track-audio",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-036",
       "name": "Steam release",
       "type": "audio",
       "startMs": 23000,
@@ -1027,6 +1075,8 @@
     {
       "id": "cue-037",
       "trackId": "track-audio",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-037",
       "name": "Radio contact 1",
       "type": "audio",
       "startMs": 26000,
@@ -1046,6 +1096,8 @@
     {
       "id": "cue-038",
       "trackId": "track-audio",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-038",
       "name": "Radio contact 2",
       "type": "audio",
       "startMs": 30000,
@@ -1065,6 +1117,8 @@
     {
       "id": "cue-039",
       "trackId": "track-audio",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-039",
       "name": "Radio contact 3",
       "type": "audio",
       "startMs": 35000,
@@ -1084,6 +1138,8 @@
     {
       "id": "cue-040",
       "trackId": "track-audio",
+      "sceneId": "scene-02-pressure-and-radio-checks",
+      "cueId": "cue-040",
       "name": "Blast shield",
       "type": "audio",
       "startMs": 42000,
@@ -1103,6 +1159,8 @@
     {
       "id": "cue-041",
       "trackId": "track-audio",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-041",
       "name": "Dinosaur encounter",
       "type": "audio",
       "startMs": 74000,
@@ -1122,6 +1180,8 @@
     {
       "id": "cue-042",
       "trackId": "track-audio",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-042",
       "name": "Departure shield",
       "type": "audio",
       "startMs": 98000,
@@ -1141,6 +1201,8 @@
     {
       "id": "cue-043",
       "trackId": "track-audio",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-043",
       "name": "Underwater radio",
       "type": "audio",
       "startMs": 136000,
@@ -1160,6 +1222,8 @@
     {
       "id": "cue-044",
       "trackId": "track-audio",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-044",
       "name": "Departure shield",
       "type": "audio",
       "startMs": 154000,
@@ -1179,6 +1243,8 @@
     {
       "id": "cue-045",
       "trackId": "track-audio",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-045",
       "name": "Lock warning",
       "type": "audio",
       "startMs": 159000,
@@ -1198,6 +1264,8 @@
     {
       "id": "cue-046",
       "trackId": "track-audio",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-046",
       "name": "Power loss radio",
       "type": "audio",
       "startMs": 164000,
@@ -1217,6 +1285,8 @@
     {
       "id": "cue-047",
       "trackId": "track-audio",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-047",
       "name": "Electrical discharge",
       "type": "audio",
       "startMs": 172000,
@@ -1236,6 +1306,8 @@
     {
       "id": "cue-048",
       "trackId": "track-p4-bed",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-048",
       "name": "Machine bed",
       "type": "audio",
       "startMs": 0,
@@ -1255,6 +1327,8 @@
     {
       "id": "cue-049",
       "trackId": "track-p4-bed",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-049",
       "name": "Prehistoric machine idle",
       "type": "audio",
       "startMs": 74000,
@@ -1274,6 +1348,8 @@
     {
       "id": "cue-050",
       "trackId": "track-p4-bed",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-050",
       "name": "Time drive",
       "type": "audio",
       "startMs": 100000,
@@ -1293,6 +1369,8 @@
     {
       "id": "cue-051",
       "trackId": "track-p4-bed",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-051",
       "name": "Underwater whales",
       "type": "audio",
       "startMs": 130000,
@@ -1312,6 +1390,8 @@
     {
       "id": "cue-052",
       "trackId": "track-p4-bed",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-052",
       "name": "Time drive failing",
       "type": "audio",
       "startMs": 156000,
@@ -1331,6 +1411,8 @@
     {
       "id": "cue-053",
       "trackId": "track-lamp",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-053",
       "name": "Lamp extinguish",
       "type": "lamp",
       "startMs": 0,
@@ -1348,6 +1430,8 @@
     {
       "id": "cue-054",
       "trackId": "track-lamp",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-054",
       "name": "Lamp ignite",
       "type": "lamp",
       "startMs": 1000,
@@ -1365,6 +1449,8 @@
     {
       "id": "cue-055",
       "trackId": "track-lamp",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-055",
       "name": "Lamp unstable",
       "type": "lamp",
       "startMs": 44000,
@@ -1383,6 +1469,8 @@
     {
       "id": "cue-056",
       "trackId": "track-lamp",
+      "sceneId": "scene-04-prehistoric-arrival",
+      "cueId": "cue-056",
       "name": "Lamp ignite",
       "type": "lamp",
       "startMs": 74000,
@@ -1401,6 +1489,8 @@
     {
       "id": "cue-057",
       "trackId": "track-lamp",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-057",
       "name": "Lamp unstable",
       "type": "lamp",
       "startMs": 100000,
@@ -1419,6 +1509,8 @@
     {
       "id": "cue-058",
       "trackId": "track-lamp",
+      "sceneId": "scene-06-underwater-arrival",
+      "cueId": "cue-058",
       "name": "Lamp ignite",
       "type": "lamp",
       "startMs": 130000,
@@ -1437,6 +1529,8 @@
     {
       "id": "cue-059",
       "trackId": "track-lamp",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-059",
       "name": "Lamp unstable",
       "type": "lamp",
       "startMs": 156000,
@@ -1455,6 +1549,8 @@
     {
       "id": "cue-060",
       "trackId": "track-lamp",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-060",
       "name": "Lamp flare",
       "type": "lamp",
       "startMs": 172000,
@@ -1473,6 +1569,8 @@
     {
       "id": "cue-061",
       "trackId": "track-lamp",
+      "sceneId": "scene-09-power-lost",
+      "cueId": "cue-061",
       "name": "Lamp extinguish",
       "type": "lamp",
       "startMs": 178000,
@@ -1490,6 +1588,8 @@
     {
       "id": "cue-062",
       "trackId": "track-mosfet",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-062",
       "name": "OUT1 console warm-up",
       "type": "mosfet",
       "startMs": 3000,
@@ -1512,6 +1612,8 @@
     {
       "id": "cue-063",
       "trackId": "track-mosfet",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-063",
       "name": "OUT1 drive accent",
       "type": "mosfet",
       "startMs": 44250,
@@ -1533,6 +1635,8 @@
     {
       "id": "cue-064",
       "trackId": "track-mosfet",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-064",
       "name": "OUT1 drive accent",
       "type": "mosfet",
       "startMs": 100250,
@@ -1554,6 +1658,8 @@
     {
       "id": "cue-065",
       "trackId": "track-mosfet",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-065",
       "name": "OUT1 drive accent",
       "type": "mosfet",
       "startMs": 156250,
@@ -1575,6 +1681,8 @@
     {
       "id": "cue-066",
       "trackId": "track-mosfet",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-066",
       "name": "OUT1 drive accent",
       "type": "mosfet",
       "startMs": 172120,
@@ -1596,6 +1704,8 @@
     {
       "id": "cue-067",
       "trackId": "track-mosfet",
+      "sceneId": "scene-09-power-lost",
+      "cueId": "cue-067",
       "name": "OUT1 off",
       "type": "mosfet",
       "startMs": 178000,
@@ -1616,6 +1726,8 @@
     {
       "id": "cue-068",
       "trackId": "track-mosfet",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-068",
       "name": "OUT2 console warm-up",
       "type": "mosfet",
       "startMs": 4000,
@@ -1638,6 +1750,8 @@
     {
       "id": "cue-069",
       "trackId": "track-mosfet",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-069",
       "name": "OUT2 drive accent",
       "type": "mosfet",
       "startMs": 44500,
@@ -1659,6 +1773,8 @@
     {
       "id": "cue-070",
       "trackId": "track-mosfet",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-070",
       "name": "OUT2 drive accent",
       "type": "mosfet",
       "startMs": 100500,
@@ -1680,6 +1796,8 @@
     {
       "id": "cue-071",
       "trackId": "track-mosfet",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-071",
       "name": "OUT2 drive accent",
       "type": "mosfet",
       "startMs": 156500,
@@ -1701,6 +1819,8 @@
     {
       "id": "cue-072",
       "trackId": "track-mosfet",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-072",
       "name": "OUT2 drive accent",
       "type": "mosfet",
       "startMs": 172240,
@@ -1722,6 +1842,8 @@
     {
       "id": "cue-073",
       "trackId": "track-mosfet",
+      "sceneId": "scene-09-power-lost",
+      "cueId": "cue-073",
       "name": "OUT2 off",
       "type": "mosfet",
       "startMs": 178000,
@@ -1742,6 +1864,8 @@
     {
       "id": "cue-074",
       "trackId": "track-mosfet",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-074",
       "name": "OUT3 console warm-up",
       "type": "mosfet",
       "startMs": 5000,
@@ -1764,6 +1888,8 @@
     {
       "id": "cue-075",
       "trackId": "track-mosfet",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-075",
       "name": "OUT3 drive accent",
       "type": "mosfet",
       "startMs": 44750,
@@ -1785,6 +1911,8 @@
     {
       "id": "cue-076",
       "trackId": "track-mosfet",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-076",
       "name": "OUT3 drive accent",
       "type": "mosfet",
       "startMs": 100750,
@@ -1806,6 +1934,8 @@
     {
       "id": "cue-077",
       "trackId": "track-mosfet",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-077",
       "name": "OUT3 drive accent",
       "type": "mosfet",
       "startMs": 156750,
@@ -1827,6 +1957,8 @@
     {
       "id": "cue-078",
       "trackId": "track-mosfet",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-078",
       "name": "OUT3 drive accent",
       "type": "mosfet",
       "startMs": 172360,
@@ -1848,6 +1980,8 @@
     {
       "id": "cue-079",
       "trackId": "track-mosfet",
+      "sceneId": "scene-09-power-lost",
+      "cueId": "cue-079",
       "name": "OUT3 off",
       "type": "mosfet",
       "startMs": 178000,
@@ -1868,6 +2002,8 @@
     {
       "id": "cue-080",
       "trackId": "track-mosfet",
+      "sceneId": "scene-01-machine-awakening",
+      "cueId": "cue-080",
       "name": "OUT4 console warm-up",
       "type": "mosfet",
       "startMs": 6000,
@@ -1890,6 +2026,8 @@
     {
       "id": "cue-081",
       "trackId": "track-mosfet",
+      "sceneId": "scene-03-first-departure",
+      "cueId": "cue-081",
       "name": "OUT4 drive accent",
       "type": "mosfet",
       "startMs": 45000,
@@ -1911,6 +2049,8 @@
     {
       "id": "cue-082",
       "trackId": "track-mosfet",
+      "sceneId": "scene-05-second-departure",
+      "cueId": "cue-082",
       "name": "OUT4 drive accent",
       "type": "mosfet",
       "startMs": 101000,
@@ -1932,6 +2072,8 @@
     {
       "id": "cue-083",
       "trackId": "track-mosfet",
+      "sceneId": "scene-07-third-departure-power-failing",
+      "cueId": "cue-083",
       "name": "OUT4 drive accent",
       "type": "mosfet",
       "startMs": 157000,
@@ -1953,6 +2095,8 @@
     {
       "id": "cue-084",
       "trackId": "track-mosfet",
+      "sceneId": "scene-08-electrical-jolt",
+      "cueId": "cue-084",
       "name": "OUT4 drive accent",
       "type": "mosfet",
       "startMs": 172480,
@@ -1974,6 +2118,8 @@
     {
       "id": "cue-085",
       "trackId": "track-mosfet",
+      "sceneId": "scene-09-power-lost",
+      "cueId": "cue-085",
       "name": "OUT4 off",
       "type": "mosfet",
       "startMs": 178000,
@@ -2044,7 +2190,751 @@
       "timeMs": 180000
     }
   ],
-  "scenes": [],
+  "scenes": [
+    {
+      "id": "scene-01-machine-awakening",
+      "name": "Machine awakening",
+      "order": 0,
+      "cues": [
+        {
+          "id": "cue-001",
+          "name": "SCENE Machine awakening",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-001"
+          ]
+        },
+        {
+          "id": "cue-011",
+          "name": "p4-show-pixels - Machine awakening",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-011"
+          ]
+        },
+        {
+          "id": "cue-019",
+          "name": "pixel-node-1 - Machine awakening",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-019"
+          ]
+        },
+        {
+          "id": "cue-027",
+          "name": "audio-node-pixels - Machine awakening",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-027"
+          ]
+        },
+        {
+          "id": "cue-035",
+          "name": "Machine boot",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-035"
+          ]
+        },
+        {
+          "id": "cue-048",
+          "name": "Machine bed",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-048"
+          ]
+        },
+        {
+          "id": "cue-053",
+          "name": "Lamp extinguish",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-053"
+          ]
+        },
+        {
+          "id": "cue-054",
+          "name": "Lamp ignite",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-054"
+          ]
+        },
+        {
+          "id": "cue-062",
+          "name": "OUT1 console warm-up",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-062"
+          ]
+        },
+        {
+          "id": "cue-068",
+          "name": "OUT2 console warm-up",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-068"
+          ]
+        },
+        {
+          "id": "cue-074",
+          "name": "OUT3 console warm-up",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-074"
+          ]
+        },
+        {
+          "id": "cue-080",
+          "name": "OUT4 console warm-up",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-080"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-02-pressure-and-radio-checks",
+      "name": "Pressure and radio checks",
+      "order": 1,
+      "cues": [
+        {
+          "id": "cue-002",
+          "name": "SCENE Pressure and radio checks",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-002"
+          ]
+        },
+        {
+          "id": "cue-012",
+          "name": "p4-show-pixels - Pressure and radio checks",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-012"
+          ]
+        },
+        {
+          "id": "cue-020",
+          "name": "pixel-node-1 - Pressure and radio checks",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-020"
+          ]
+        },
+        {
+          "id": "cue-028",
+          "name": "audio-node-pixels - Pressure and radio checks",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-028"
+          ]
+        },
+        {
+          "id": "cue-036",
+          "name": "Steam release",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-036"
+          ]
+        },
+        {
+          "id": "cue-037",
+          "name": "Radio contact 1",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-037"
+          ]
+        },
+        {
+          "id": "cue-038",
+          "name": "Radio contact 2",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-038"
+          ]
+        },
+        {
+          "id": "cue-039",
+          "name": "Radio contact 3",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-039"
+          ]
+        },
+        {
+          "id": "cue-040",
+          "name": "Blast shield",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-040"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-03-first-departure",
+      "name": "First departure",
+      "order": 2,
+      "cues": [
+        {
+          "id": "cue-003",
+          "name": "SCENE First departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-003"
+          ]
+        },
+        {
+          "id": "cue-013",
+          "name": "p4-show-pixels - First departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-013"
+          ]
+        },
+        {
+          "id": "cue-021",
+          "name": "pixel-node-1 - First departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-021"
+          ]
+        },
+        {
+          "id": "cue-029",
+          "name": "audio-node-pixels - First departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-029"
+          ]
+        },
+        {
+          "id": "cue-055",
+          "name": "Lamp unstable",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-055"
+          ]
+        },
+        {
+          "id": "cue-063",
+          "name": "OUT1 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-063"
+          ]
+        },
+        {
+          "id": "cue-069",
+          "name": "OUT2 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-069"
+          ]
+        },
+        {
+          "id": "cue-075",
+          "name": "OUT3 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-075"
+          ]
+        },
+        {
+          "id": "cue-081",
+          "name": "OUT4 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-081"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-04-prehistoric-arrival",
+      "name": "Prehistoric arrival",
+      "order": 3,
+      "cues": [
+        {
+          "id": "cue-004",
+          "name": "SCENE Prehistoric arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-004"
+          ]
+        },
+        {
+          "id": "cue-014",
+          "name": "p4-show-pixels - Prehistoric arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-014"
+          ]
+        },
+        {
+          "id": "cue-022",
+          "name": "pixel-node-1 - Prehistoric arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-022"
+          ]
+        },
+        {
+          "id": "cue-030",
+          "name": "audio-node-pixels - Prehistoric arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-030"
+          ]
+        },
+        {
+          "id": "cue-041",
+          "name": "Dinosaur encounter",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-041"
+          ]
+        },
+        {
+          "id": "cue-042",
+          "name": "Departure shield",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-042"
+          ]
+        },
+        {
+          "id": "cue-049",
+          "name": "Prehistoric machine idle",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-049"
+          ]
+        },
+        {
+          "id": "cue-056",
+          "name": "Lamp ignite",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-056"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-05-second-departure",
+      "name": "Second departure",
+      "order": 4,
+      "cues": [
+        {
+          "id": "cue-005",
+          "name": "SCENE Second departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-005"
+          ]
+        },
+        {
+          "id": "cue-015",
+          "name": "p4-show-pixels - Second departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-015"
+          ]
+        },
+        {
+          "id": "cue-023",
+          "name": "pixel-node-1 - Second departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-023"
+          ]
+        },
+        {
+          "id": "cue-031",
+          "name": "audio-node-pixels - Second departure",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-031"
+          ]
+        },
+        {
+          "id": "cue-050",
+          "name": "Time drive",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-050"
+          ]
+        },
+        {
+          "id": "cue-057",
+          "name": "Lamp unstable",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-057"
+          ]
+        },
+        {
+          "id": "cue-064",
+          "name": "OUT1 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-064"
+          ]
+        },
+        {
+          "id": "cue-070",
+          "name": "OUT2 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-070"
+          ]
+        },
+        {
+          "id": "cue-076",
+          "name": "OUT3 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-076"
+          ]
+        },
+        {
+          "id": "cue-082",
+          "name": "OUT4 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-082"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-06-underwater-arrival",
+      "name": "Underwater arrival",
+      "order": 5,
+      "cues": [
+        {
+          "id": "cue-006",
+          "name": "SCENE Underwater arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-006"
+          ]
+        },
+        {
+          "id": "cue-016",
+          "name": "p4-show-pixels - Underwater arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-016"
+          ]
+        },
+        {
+          "id": "cue-024",
+          "name": "pixel-node-1 - Underwater arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-024"
+          ]
+        },
+        {
+          "id": "cue-032",
+          "name": "audio-node-pixels - Underwater arrival",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-032"
+          ]
+        },
+        {
+          "id": "cue-043",
+          "name": "Underwater radio",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-043"
+          ]
+        },
+        {
+          "id": "cue-044",
+          "name": "Departure shield",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-044"
+          ]
+        },
+        {
+          "id": "cue-051",
+          "name": "Underwater whales",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-051"
+          ]
+        },
+        {
+          "id": "cue-058",
+          "name": "Lamp ignite",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-058"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-07-third-departure-power-failing",
+      "name": "Third departure - power failing",
+      "order": 6,
+      "cues": [
+        {
+          "id": "cue-007",
+          "name": "SCENE Third departure - power failing",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-007"
+          ]
+        },
+        {
+          "id": "cue-017",
+          "name": "p4-show-pixels - Third departure - power failing",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-017"
+          ]
+        },
+        {
+          "id": "cue-025",
+          "name": "pixel-node-1 - Third departure - power failing",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-025"
+          ]
+        },
+        {
+          "id": "cue-033",
+          "name": "audio-node-pixels - Third departure - power failing",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-033"
+          ]
+        },
+        {
+          "id": "cue-045",
+          "name": "Lock warning",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-045"
+          ]
+        },
+        {
+          "id": "cue-046",
+          "name": "Power loss radio",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-046"
+          ]
+        },
+        {
+          "id": "cue-052",
+          "name": "Time drive failing",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-052"
+          ]
+        },
+        {
+          "id": "cue-059",
+          "name": "Lamp unstable",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-059"
+          ]
+        },
+        {
+          "id": "cue-065",
+          "name": "OUT1 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-065"
+          ]
+        },
+        {
+          "id": "cue-071",
+          "name": "OUT2 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-071"
+          ]
+        },
+        {
+          "id": "cue-077",
+          "name": "OUT3 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-077"
+          ]
+        },
+        {
+          "id": "cue-083",
+          "name": "OUT4 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-083"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-08-electrical-jolt",
+      "name": "Electrical jolt",
+      "order": 7,
+      "cues": [
+        {
+          "id": "cue-008",
+          "name": "SCENE Electrical jolt",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-008"
+          ]
+        },
+        {
+          "id": "cue-018",
+          "name": "p4-show-pixels - Electrical jolt",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-018"
+          ]
+        },
+        {
+          "id": "cue-026",
+          "name": "pixel-node-1 - Electrical jolt",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-026"
+          ]
+        },
+        {
+          "id": "cue-034",
+          "name": "audio-node-pixels - Electrical jolt",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-034"
+          ]
+        },
+        {
+          "id": "cue-047",
+          "name": "Electrical discharge",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-047"
+          ]
+        },
+        {
+          "id": "cue-060",
+          "name": "Lamp flare",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-060"
+          ]
+        },
+        {
+          "id": "cue-066",
+          "name": "OUT1 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-066"
+          ]
+        },
+        {
+          "id": "cue-072",
+          "name": "OUT2 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-072"
+          ]
+        },
+        {
+          "id": "cue-078",
+          "name": "OUT3 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-078"
+          ]
+        },
+        {
+          "id": "cue-084",
+          "name": "OUT4 drive accent",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-084"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-09-power-lost",
+      "name": "Power lost",
+      "order": 8,
+      "cues": [
+        {
+          "id": "cue-009",
+          "name": "Power lost",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-009"
+          ]
+        },
+        {
+          "id": "cue-010",
+          "name": "End of journey",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-010"
+          ]
+        },
+        {
+          "id": "cue-061",
+          "name": "Lamp extinguish",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-061"
+          ]
+        },
+        {
+          "id": "cue-067",
+          "name": "OUT1 off",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-067"
+          ]
+        },
+        {
+          "id": "cue-073",
+          "name": "OUT2 off",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-073"
+          ]
+        },
+        {
+          "id": "cue-079",
+          "name": "OUT3 off",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-079"
+          ]
+        },
+        {
+          "id": "cue-085",
+          "name": "OUT4 off",
+          "trigger": "Timeline",
+          "clipIds": [
+            "cue-085"
+          ]
+        }
+      ]
+    }
+  ],
   "assets": [
     {
       "id": "asset-1",
@@ -2148,7 +3038,7 @@
   "metadata": {
     "studioModel": "timeline-tracks-clips-logical-devices",
     "authoringSource": "original-time-machine-adaptation",
-    "notes": "Linear 180s adaptation through the electrical jolt before wartime arrival. No emergency assertion or clear is authored. Lamp sound unverified. MOSFET channels assumed lighting at 25%. Logical node IDs LED-01/AUDIO-01/LAMP-01/MOSFET-01. P4 machine.wav is a copy of machine_only_ambience.wav. New timed-ambience firmware required.",
+    "notes": "Linear 180s adaptation through the electrical jolt before wartime arrival. No emergency assertion or clear is authored. Lamp sound unverified. MOSFET channels assumed lighting at 25%. Logical node IDs LED-01/AUDIO-01/LAMP-01/MOSFET-01. P4 machine.wav is a copy of machine_only_ambience.wav. Timed ambience (PLAY/LOOP with a duration STOP) is compiled by the P4 firmware. AUD-M21: the 13 Audio Node clip durations (e.g. dinosaur.wav 21.5 s, bootingup_into_machine.wav 18 s) are UNVERIFIED against the real file lengths \u2014 the 11 files are not in the repo. A file shorter than its window leaves dead air until STOP; a longer file is cut mid-sound. Verify against the real files before a live run.",
     "reference": "https://github.com/sumkindafreak/new_showduino/blob/main/archive/showduino-0.1/original-time-machine-controller.ino",
     "sceneRecovery": "Named SCENE log checkpoints identify rehearsal start positions, not reconstructed state. Continuous performance does not replay recovery-only cues. After an emergency, clear does not resume; restart the full production unless the operator deliberately rebuilds all required scene state before a rehearsal checkpoint. Pause does not freeze external node effects."
   }

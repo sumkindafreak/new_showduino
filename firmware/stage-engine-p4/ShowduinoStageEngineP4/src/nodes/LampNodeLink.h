@@ -30,6 +30,10 @@ void lampNodeLinkLoop();
 bool lampNodeLinkHandleReport(const char *line);
 bool lampNodeLinkHandleCommand(const char *command, char *reply, size_t replyLen);
 void lampNodeLinkOnEmergency(bool active);
+// Round-2 pause/resume: broadcast a show-clock command (kind "CLOCK",
+// "PAUSE" or "RESUME", show time in ms) to the lamp node as
+// LAMP[:NODE:<id>]:SHOW:<kind>:<showMs>. Idempotent, no receipt tracked.
+void lampNodeLinkBroadcastShow(const char *kind, uint32_t showMs);
 void lampNodeLinkPublishToDirector();
 const LampNodeStatus &lampNodeLinkStatus();
 void lampNodeLinkAppendJson(String &json);

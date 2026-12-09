@@ -8,6 +8,11 @@ static bool sReady = false;
 static bool sEmergency = false;
 static bool sTestActive = false;
 static bool sLocateActive = false;
+// Round-2 pause/resume (C3 Pixel Node only — the ESTOP pixel engine
+// sharing this file never calls the pause functions: emergency white
+// always wins over a frozen effect).
+static bool sShowPaused = false;
+static uint32_t sPausedSinceMs = 0;
 static uint32_t sTestStartedMs = 0;
 static uint32_t sLocateStartedMs = 0;
 static uint32_t sLastFrameMs = 0;
@@ -129,14 +134,20 @@ static void renderSegment(ShowduinoPixelSegmentState &seg, uint32_t now) {
       break;
 
     case ShowduinoPixelFx::FadeIn: {
-      const uint32_t duration = seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250);
+      // AUD-M31: fade over the independent fadeMs when set, else over
+      // the cue duration, else over the speed-derived period. The fade
+      // time is no longer conflated with how long the segment stays lit.
+      const uint32_t duration = seg.fadeMs ? seg.fadeMs
+          : (seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250));
       uint8_t amount = (uint8_t)min<uint32_t>(255UL, elapsed * 255UL / max<uint32_t>(1, duration));
       fillSegment(seg, seg.primary, amount);
       break;
     }
 
     case ShowduinoPixelFx::FadeOut: {
-      const uint32_t duration = seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250);
+      // AUD-M31: see FadeIn above.
+      const uint32_t duration = seg.fadeMs ? seg.fadeMs
+          : (seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250));
       uint8_t amount = (elapsed >= duration) ? 0 : (uint8_t)(255UL - elapsed * 255UL / max<uint32_t>(1, duration));
       fillSegment(seg, seg.primary, amount);
       break;
@@ -474,6 +485,9 @@ void pixelEngineBlackout() {
 
 void pixelEngineOnEmergency(bool active) {
   sLocateActive = false;
+  // Emergency overrides a show pause: the frozen frame is discarded
+  // so the white override (or the cleared OFF state) is what shows.
+  sShowPaused = false;
   if (!sReady) {
     if (sConfiguredCount == 0) {
       sEmergency = active;
@@ -520,6 +534,13 @@ static void renderLocate(uint32_t now) {
 
 void pixelEngineService() {
   if (!sReady) return;
+  // Round-2 pause/resume: while show-paused the last frame is held —
+  // service returns without advancing any segment clock. On resume
+  // pixelEngineOnShowResumed shifts every segment clock by the paused
+  // duration, so effects continue from the frozen point. Emergency
+  // still wins over a pause (see pixelEngineOnShowPaused: it refuses
+  // while sEmergency, and pixelEngineOnEmergency clears the freeze).
+  if (sShowPaused) return;
   const uint32_t now = millis();
 
   if (sEmergency) {
@@ -553,6 +574,36 @@ void pixelEngineService() {
 
 bool pixelEngineReady() { return sReady; }
 bool pixelEngineEmergency() { return sEmergency; }
+
+// Round-2 pause/resume (C3 Pixel Node; the ESTOP pixel engine never
+// calls these). Pause holds the last frame (pixelEngineService returns
+// early while paused); resume shifts every segment clock by the paused
+// duration so fades/pulses/chases continue from the frozen point,
+// mirroring the P4's showPixelsOnShowPaused/Resumed. Refused while an
+// emergency is active — emergency white always wins.
+bool pixelEngineOnShowPaused(uint32_t nowMs) {
+  if (sEmergency || sShowPaused) return false;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+  return true;
+}
+bool pixelEngineOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return false;
+  const uint32_t pausedMs = nowMs - sPausedSinceMs;
+  sShowPaused = false;
+  if (pausedMs == 0) return true;
+  for (uint8_t i = 0; i < SHOWDUINO_PIXEL_MAX_SEGMENTS; ++i) {
+    ShowduinoPixelSegmentState &seg = sSegments[i];
+    if (!seg.active && !seg.configured) continue;
+    seg.startedMs += pausedMs;
+    if (seg.lastStepMs != 0) seg.lastStepMs += pausedMs;
+  }
+  if (sTestActive) sTestStartedMs += pausedMs;
+  if (sLocateActive) sLocateStartedMs += pausedMs;
+  return true;
+}
+bool pixelEngineShowPaused() { return sShowPaused; }
+bool pixelEngineEmergency() { return sEmergency; }
 bool pixelEngineLocateActive() { return sLocateActive; }
 uint16_t pixelEngineCount() { return sCount; }
 uint16_t pixelEngineConfiguredCount() { return sConfiguredCount; }
@@ -563,16 +614,20 @@ int pixelEnginePin() { return SHOWDUINO_PIXEL_DATA_PIN; }
 uint8_t pixelEngineActiveSegments() {
   uint8_t n = 0;
   for (uint8_t i = 0; i < SHOWDUINO_PIXEL_MAX_SEGMENTS; ++i) {
-    if (sSegments[i].configured && sSegments[i].count) n++;
+    // AUD-L14: a segment deactivated by DURATION expiry (segmentExpired
+    // clears active) is configured but not running — it must not count.
+    if (sSegments[i].configured && sSegments[i].count && sSegments[i].active) n++;
   }
   return n;
 }
 
 void pixelEnginePrintStatus() {
+  // AUD-L14: the "active" field is the active-segment count, not the
+  // total pixel count (sCount) that used to be printed here.
   Serial.printf("[PIXEL] GPIO=%d configured=%u active=%u ready=%s brightness=%u emergency=%s locate=%s\n",
                 SHOWDUINO_PIXEL_DATA_PIN,
                 (unsigned)sConfiguredCount,
-                (unsigned)sCount,
+                (unsigned)pixelEngineActiveSegments(),
                 sReady ? "YES" : "NO",
                 (unsigned)sGlobalBrightness,
                 sEmergency ? "WHITE_OVERRIDE" : "CLEAR",
@@ -739,9 +794,18 @@ bool pixelEngineHandleCommand(const char *command, char *reply, size_t replyLen)
       return true;
     }
     ShowduinoPixelSegmentState &seg = sSegments[0];
-    seg = showduinoPixelDefaultSegment();
-    seg.configured = true; seg.active = true; seg.start = 0; seg.count = sCount;
-    seg.effect = ShowduinoPixelFx::Solid; seg.primary = {r, g, b}; seg.startedMs = millis();
+    // AUD-L15: SOLID is a whole-line colour, not a whole-segment reset.
+    // Keep the segment's existing brightness/speed/intensity/randomness/
+    // secondary instead of silently resetting them to defaults; only the
+    // range (whole line), effect and colour change. A stale DURATION is
+    // cleared so the solid holds, as before, and the animation phase restarts.
+    if (!seg.configured) {
+      seg = showduinoPixelDefaultSegment();
+      seg.configured = true;
+    }
+    seg.start = 0; seg.count = sCount;
+    seg.durationMs = 0; seg.lastStepMs = 0; seg.phase = 0; seg.aux = 0;
+    seg.active = true; seg.effect = ShowduinoPixelFx::Solid; seg.primary = {r, g, b}; seg.startedMs = millis();
     setReply(reply, replyLen, "PIXEL:SOLID:OK");
     return true;
   }
@@ -831,6 +895,21 @@ bool pixelEngineHandleCommand(const char *command, char *reply, size_t replyLen)
       if (!seg.configured) seg = showduinoPixelDefaultSegment();
       seg.configured = true; seg.durationMs = value;
       setReply(reply, replyLen, "PIXEL:SEGMENT:DURATION:OK");
+    }
+    return true;
+  }
+
+  // AUD-M31: independent fade time for FADE_IN / FADE_OUT, in ms. 0
+  // means "fade over durationMs, else over the speed-derived period"
+  // (the old behaviour), so a 2 s fade-in that then holds for 60 s is
+  // DURATION:60000 + FADE:2000.
+  if (op == "FADE" && n == 5) {
+    uint32_t value;
+    if (!parseU32(p[4], &value)) setReply(reply, replyLen, "PIXEL:ERROR:FADE");
+    else {
+      if (!seg.configured) seg = showduinoPixelDefaultSegment();
+      seg.configured = true; seg.fadeMs = value;
+      setReply(reply, replyLen, "PIXEL:SEGMENT:FADE:OK");
     }
     return true;
   }

@@ -10,17 +10,71 @@ void stageCommsSendLine(const char *line);
 
 static PixelNodeStatus sNodes[SHOWDUINO_PIXEL_NODE_MAX_NODES];
 static uint32_t sSeq = 1;
+static uint32_t sRouteDropped = 0; // AUD-M06: ROUTE lines dropped for exceeding the 180-char line
 static uint32_t sKeepaliveMs = 0;
 static uint32_t sPublishMs = 0;
 static char sLastWire[24] = "";
 static char sLastDetail[96] = "";
 
+// AUD-C01(b): per-cue delivery receipts, mirroring AudioNodeLink. One
+// pixel cue compiles to up to 11 separate commands, each tracked here
+// until the node reports PIXEL:ACCEPTED:<seq> (or
+// PIXEL:FAILED:<seq>:<reason>). 64 slots cover several clips landing on
+// one timestamp. Unlike audio, a missing receipt only counts and
+// reports - it never retries the command (a retried START could
+// resurrect a segment whose STOP already fired) and never aborts the
+// show (an old node sends no ACCEPTED at all). Whether a missing pixel
+// receipt should abort the show like audio does is a decision for Toby.
+static PixelNodeStatus *findById(const char *id);
+struct PixelReceipt {
+  uint32_t seq = 0;
+  uint32_t sent = 0;
+  char id[SHOWDUINO_PIXEL_ID_MAX + 1] = "";
+};
+static PixelReceipt sReceipts[64];
+static void receiptFailure(uint32_t seq, const char *id) {
+  PixelNodeStatus *st = id && id[0] ? findById(id) : nullptr;
+  if (st) st->receiptFailures++;
+  SD_LOGW("PIXEL", "Delivery receipt missing/rejected id=%s seq=%lu",
+          id && id[0] ? id : "-", (unsigned long)seq);
+  char line[64];
+  snprintf(line, sizeof(line), "PIXEL:EXEC:UNVERIFIED:%s:%lu",
+           id && id[0] ? id : "-", (unsigned long)seq);
+  sendToDirector(String(line));
+}
+static bool trackReceipt(uint32_t seq, const char *id) {
+  for (auto &r : sReceipts) {
+    if (!r.seq) {
+      r.seq = seq;
+      r.sent = millis();
+      if (id) strncpy(r.id, id, sizeof(r.id) - 1);
+      return true;
+    }
+  }
+  receiptFailure(seq, id);
+  return false;
+}
+static PixelReceipt *findReceipt(uint32_t seq) {
+  if (seq) {
+    for (auto &r : sReceipts) if (r.seq == seq) return &r;
+  }
+  return nullptr;
+}
+
 static void routeTo(const char *id, uint32_t seq, const char *cmd) {
   char line[180];
-  snprintf(line, sizeof(line), "ROUTE:PIXEL:%s:%lu:%s",
+  // AUD-M06: see AudioNodeLink route() — a truncated ROUTE line would
+  // reach the node as a different, shorter command. Drop, count, log.
+  const int n = snprintf(line, sizeof(line), "ROUTE:PIXEL:%s:%lu:%s",
            id && id[0] ? id : "LED-00",
            (unsigned long)seq,
            cmd ? cmd : "");
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    ++sRouteDropped;
+    SD_LOGW("PIXEL", "ROUTE dropped: command too long for 180-char line (%lu dropped)",
+            (unsigned long)sRouteDropped);
+    return;
+  }
   stageCommsSendLine(line);
 }
 
@@ -133,6 +187,7 @@ const PixelNodeStatus *pixelNodeLinkSlot(uint8_t i) {
 
 void pixelNodeLinkBegin() {
   for (uint8_t i = 0; i < SHOWDUINO_PIXEL_NODE_MAX_NODES; ++i) sNodes[i] = PixelNodeStatus();
+  for (auto &r : sReceipts) r = PixelReceipt{};
   sLastWire[0] = '\0';
   sLastDetail[0] = '\0';
 }
@@ -147,6 +202,14 @@ void pixelNodeLinkLoop() {
       st.pending = false;
       SD_LOGW("PIXEL", "Pixel Node %s offline", st.id[0] ? st.id : "-");
       publishState();
+    }
+  }
+  // AUD-C01(b): a theatrical command with no ACCEPTED within 2 s is a
+  // lost cue. Count it and tell the Director; do not retry or abort.
+  for (auto &r : sReceipts) {
+    if (r.seq && millis() - r.sent >= 2000UL) {
+      receiptFailure(r.seq, r.id);
+      r = PixelReceipt{};
     }
   }
   if ((millis() - sKeepaliveMs) >= 2000UL) {
@@ -225,10 +288,14 @@ bool pixelNodeLinkHandleReport(const char *line) {
       char *ini = strtok_r(nullptr, ":", &save);
       char *sg = strtok_r(nullptr, ":", &save);
       char *fault = strtok_r(nullptr, ":", &save);
+      char *bri = strtok_r(nullptr, ":", &save);
       if (stt) strncpy(only->state, stt, sizeof(only->state) - 1);
       if (pc && pc[0] == 'P') only->pixelCount = (uint16_t)atoi(pc + 1);
       if (ini && ini[0] == 'I') only->initialised = ini[1] == '1';
       if (sg && sg[0] == 'S') only->segments = (uint8_t)atoi(sg + 1);
+      // AUD-M33: B<brightness> follows the fault token; an older node
+      // that never sends it keeps the 255 default.
+      if (bri && bri[0] == 'B') only->brightness = (uint8_t)atoi(bri + 1);
       if (fault && strcmp(fault, "-") != 0 && strcmp(fault, "NONE") != 0) {
         strncpy(only->lastError, fault, sizeof(only->lastError) - 1);
       } else if (fault) {
@@ -247,12 +314,34 @@ bool pixelNodeLinkHandleReport(const char *line) {
     return true;
   }
   if (!strncmp(p, "PIXEL:FAILED:", 13) || !strncmp(p, "FAILED:", 7)) {
+    // AUD-C01(b): a FAILED report carries the routed seq
+    // (PIXEL:FAILED:<seq>:<reason>). Clear the waiting receipt and
+    // count it as a delivery failure.
+    const char *after = !strncmp(p, "PIXEL:FAILED:", 13) ? p + 13 : p + 7;
+    char *end = nullptr;
+    const uint32_t seq = (uint32_t)strtoul(after, &end, 10);
+    PixelReceipt *receipt = end && *end == ':' ? findReceipt(seq) : nullptr;
+    if (receipt) {
+      receiptFailure(seq, receipt->id);
+      *receipt = PixelReceipt{};
+    }
     if (nOn == 1 && only) {
       const char *reason = strrchr(p, ':');
       if (reason && reason[1]) strncpy(only->lastError, reason + 1, sizeof(only->lastError) - 1);
       only->pending = false;
     }
     publishState();
+    return true;
+  }
+  if (!strncmp(p, "PIXEL:ACCEPTED:", 15)) {
+    // AUD-C01(b): delivery receipt for one routed theatrical command.
+    const uint32_t seq = (uint32_t)strtoul(p + 15, nullptr, 10);
+    PixelReceipt *receipt = findReceipt(seq);
+    if (receipt) {
+      PixelNodeStatus *st = findById(receipt->id);
+      if (st && st->pendingSeq == seq) st->pending = false;
+      *receipt = PixelReceipt{};
+    }
     return true;
   }
   return true;
@@ -295,6 +384,13 @@ bool pixelNodeLinkHandleCommand(const char *command, char *reply, size_t replyLe
     strncpy(st->lastLife, "PENDING", sizeof(st->lastLife) - 1);
   }
   routeTo(id, seq, inner);
+  // AUD-C01(b): track theatrical commands for their delivery receipt.
+  // STATUS has no receipt (the node answers with a status report, not
+  // ACCEPTED); OFF/BLACKOUT are theatrical and do report ACCEPTED.
+  // Keepalive OWN:GRANT/STATUS never pass through here.
+  if (showduino_pixel_cmd_theatrical(showduino_pixel_classify_command(inner))) {
+    trackReceipt(seq, id);
+  }
   if (reply && replyLen) {
     snprintf(reply, replyLen, "PIXEL:PENDING:%s:%lu", id, (unsigned long)seq);
   }
@@ -312,6 +408,17 @@ void pixelNodeLinkOnEmergency(bool active) {
     }
   }
   publishState();
+}
+
+// Round-2 pause/resume: show-clock broadcast, one ROUTE per known node.
+void pixelNodeLinkBroadcastShow(const char *kind, uint32_t showMs) {
+  if (!kind || !*kind) return;
+  char inner[64];
+  snprintf(inner, sizeof(inner), "PIXEL:SHOW:%s:%lu", kind, (unsigned long)showMs);
+  for (uint8_t i = 0; i < SHOWDUINO_PIXEL_NODE_MAX_NODES; ++i) {
+    if (!sNodes[i].used || !sNodes[i].id[0] || !sNodes[i].online) continue;
+    routeTo(sNodes[i].id, sSeq++, inner);
+  }
 }
 
 void pixelNodeLinkAppendJsonArray(String &json) {
@@ -335,6 +442,8 @@ void pixelNodeLinkAppendJsonArray(String &json) {
     json += st.initialised ? "true" : "false";
     json += ",\n      \"pixelCount\": ";
     json += String((unsigned)st.pixelCount);
+    json += ",\n      \"brightness\": ";
+    json += String((unsigned)st.brightness);
     json += ",\n      \"maxPixels\": ";
     json += String((unsigned)SHOWDUINO_PIXEL_NODE_MAX_PIXELS);
     json += ",\n      \"segments\": ";
@@ -347,7 +456,9 @@ void pixelNodeLinkAppendJsonArray(String &json) {
     json += st.firmware;
     json += "\",\n      \"lastError\": \"";
     json += st.lastError;
-    json += "\",\n      \"lastContactMs\": ";
+    json += "\",\n      \"receiptFailures\": ";
+    json += String((unsigned long)st.receiptFailures);
+    json += ",\n      \"lastContactMs\": ";
     json += String((unsigned long)age);
     json += "\n    }";
   }

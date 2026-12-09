@@ -6,10 +6,19 @@
 #include "EspNowMosfetTransport.h"
 #include "../BoardConfig.h"
 #include "../../../protocol/showduino_mosfet_node.h"
+#include "../../../protocol/showduino_cue_dedup.h"
+#include "../../../protocol/showduino_show_clock.h"
 #include <Arduino.h>
 
 static uint32_t sAnnounceMs = 0;
 static uint32_t sLocalTestUntil = 0;
+// Round-2 retry deduplication + show clock (pause/resume). A retried
+// OUT command re-sends its STATUS without executing again — a
+// duplicated PULSE must not restart the pulse, and a duplicated FADE
+// must not restart the fade. EMERGENCY_STOP/CLEAR are never deduped:
+// the P4 resends them on every reconciliation tick by design.
+static ShowduinoCueDedup::CueDedup sDedup;
+static ShowduinoShowClock::ShowClock sShowClock;
 
 extern bool mosfetEspNowSend(const char *command, uint32_t sequence);
 
@@ -66,6 +75,53 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   // Keep the policy check and the operation atomic with an incoming Emergency.
   MosfetOutputStateLock lock;
   if (!lock) return false;
+  // Round-2 pause/resume: show-clock commands arrive as
+  // MOSFET:SHOW:CLOCK|PAUSE|RESUME:<showMs> (P4 broadcast, one ROUTE
+  // per node). They run before the ownership gate: a pause must freeze
+  // fades/pulses even without a fresh grant. Emergency refuses them,
+  // and a pause interrupted by ESTOP stays refused after the clear
+  // until a fresh show (SHOW:CLOCK:0).
+  if (!strncmp(command, "MOSFET:SHOW:", 13)) {
+    const char *bare = command + 7;  // "SHOW:PAUSE:<showMs>"
+    const bool emergency = mosfetNodeStateEmergency();
+    uint32_t showMs = 0;
+    if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:PAUSE:", &showMs)) {
+      char line[64];
+      if (sShowClock.paused && mosfetOutputEngineShowPaused()) {
+        sShowClock.pause(showMs, millis(), emergency);
+        snprintf(line, sizeof(line), "MOSFET:SHOW:PAUSED:%lu", (unsigned long)showMs);
+      } else if (sShowClock.pause(showMs, millis(), emergency)) {
+        mosfetOutputEnginePauseForShow(millis());
+        snprintf(line, sizeof(line), "MOSFET:SHOW:PAUSED:%lu", (unsigned long)showMs);
+      } else {
+        snprintf(line, sizeof(line), "MOSFET:SHOW:PAUSE:REJECTED:EMERGENCY");
+      }
+      mosfetEspNowSend(line, sequence);
+      return true;
+    }
+    if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:RESUME:", &showMs)) {
+      char line[64];
+      if (sShowClock.estopWhilePaused) {
+        snprintf(line, sizeof(line),
+                 "MOSFET:SHOW:RESUME:REJECTED:ESTOP_INTERRUPTED_PAUSE");
+      } else if (sShowClock.resume(showMs, millis(), emergency)) {
+        mosfetOutputEngineResumeForShow(millis());
+        snprintf(line, sizeof(line), "MOSFET:SHOW:RESUMED:%lu", (unsigned long)showMs);
+      } else {
+        snprintf(line, sizeof(line), "MOSFET:SHOW:RESUME:REJECTED:EMERGENCY");
+      }
+      mosfetEspNowSend(line, sequence);
+      return true;
+    }
+    if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:CLOCK:", &showMs)) {
+      if (!sShowClock.apply(bare, millis(), emergency)) {
+        mosfetEspNowSend("MOSFET:SHOW:CLOCK:REJECTED:EMERGENCY", sequence);
+      }
+      return true;
+    }
+    mosfetEspNowSend("MOSFET:REJECTED:BAD_COMMAND", sequence);
+    return false;
+  }
   ShowduinoMosfetCmd cls = showduino_mosfet_classify_command(command);
   ShowduinoMosfetFail gate = showduino_mosfet_can_accept(mosfetNodeStateGet(), cls, origin);
   if (gate != SHOWDUINO_MOSFET_FAIL_NONE) {
@@ -83,11 +139,15 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   }
   if (cls == SHOWDUINO_MOSFET_CMD_EMERGENCY_STOP) {
     mosfetNodeStateOnEmergencyStop();
+    sShowClock.onEmergency(millis());
     replyStatus(sequence);
     return true;
   }
   if (cls == SHOWDUINO_MOSFET_CMD_EMERGENCY_CLEAR) {
     mosfetNodeStateOnEmergencyClear();
+    // The clock latch is NOT cleared here on purpose: if ESTOP fired
+    // while paused, RESUME stays refused until a fresh show.
+    sShowClock.onEmergencyCleared();
     replyStatus(sequence);
     return true;
   }
@@ -121,6 +181,30 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   if (!showduino_mosfet_parse_out_command(command, &parsed)) {
     mosfetEspNowSend("MOSFET:REJECTED:BAD_COMMAND", sequence);
     return false;
+  }
+  // Round-2 retry deduplication: a show-origin OUT command with a
+  // non-zero seq that this node already executed is a lost-ACK retry.
+  // Re-send STATUS without executing again — a duplicated PULSE must
+  // not restart the pulse and a duplicated FADE must not restart the
+  // fade. A stale seq (same seq, different command, or older than the
+  // window) is never executed. ID/NAME/OUT_NAME are not deduped: they
+  // are commissioning commands, not show cues.
+  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence &&
+      (parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_OFF ||
+       parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_ON ||
+       parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_LEVEL ||
+       parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_PULSE ||
+       parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_FADE)) {
+    const ShowduinoCueDedup::DedupResult seen =
+        sDedup.shouldExecute(sequence, command);
+    if (seen == ShowduinoCueDedup::DedupResult::Duplicate) {
+      replyStatus(sequence);
+      return true;
+    }
+    if (seen == ShowduinoCueDedup::DedupResult::Stale) {
+      mosfetEspNowSend("MOSFET:REJECTED:STALE", sequence);
+      return false;
+    }
   }
   if (parsed.cmd == SHOWDUINO_MOSFET_CMD_ID) {
     const char *cmd = showduino_mosfet_strip_node_prefix(command, nullptr, 0);

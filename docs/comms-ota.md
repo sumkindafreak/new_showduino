@@ -105,7 +105,7 @@ Generic `POST /api/updates/apply` without `component` still returns 501. P4 / Di
 
 ## Emergency
 
-* P4 GPIO25 hardwired NC remains independent of Comms.
+* P4 GPIO25 hardwired momentary active-LOW emergency button remains independent of Comms (INPUT_PULLUP; pressed = LOW, see BoardConfig.h). "NC" here would be wrong: the loop is not normally-closed, the P4 latches the press in software.
 * Emergency during CHECK / DOWNLOAD / VERIFY / WRITE: abort, do not boot a partial candidate, state `INTERRUPTED_BY_EMERGENCY`.
 * OTA writes are chunked with `vTaskDelay` so UART / ESP-NOW keep running on the main loop.
 * Wireless nodes may **ASSERT** emergency. They must never **CLEAR**.

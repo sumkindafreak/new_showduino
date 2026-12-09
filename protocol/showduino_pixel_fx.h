@@ -62,6 +62,11 @@ struct ShowduinoPixelSegmentState {
   uint8_t randomness;     /* 0..100 */
   bool reverse;
   uint32_t durationMs;    /* 0 = indefinite */
+  uint32_t fadeMs;        /* AUD-M31: independent fade time for FADE_IN /
+                             FADE_OUT. 0 = fade over durationMs, else over
+                             the speed-derived period. A fade clip always
+                             states it, so a reused segment never inherits
+                             a stale fade time. */
   uint32_t startedMs;
   uint32_t lastStepMs;
   uint32_t phase;
@@ -103,31 +108,54 @@ inline bool showduinoPixelFxFromName(const char *name, ShowduinoPixelFx *out) {
   if (!name || !out) return false;
 
   struct Entry { const char *name; ShowduinoPixelFx fx; };
+  // AUD-M11: this table is the single shared pixel-effect vocabulary for
+  // the P4 compiler, the node engines and Studio. The 25 canonical names
+  // match Studio EFFECTS (js/showduino-pixel-authoring.js); the aliases
+  // below mirror Studio EFFECT_ALIASES, so a hand-authored .shdo using an
+  // alias Studio accepts is not refused by firmware. Anything not in this
+  // table is refused by shdoCompilePixel (SHDO_UNSUPPORTED_ACTION) and by
+  // the node engines (PIXEL:ERROR:FX) — an unknown token can no longer
+  // reach a node.
   static const Entry entries[] = {
     {"OFF", ShowduinoPixelFx::Off},
     {"BLACKOUT", ShowduinoPixelFx::Off},
     {"SOLID", ShowduinoPixelFx::Solid},
     {"FADE_IN", ShowduinoPixelFx::FadeIn},
+    {"FADE", ShowduinoPixelFx::FadeIn},
     {"FADE_OUT", ShowduinoPixelFx::FadeOut},
+    {"FADEOUT", ShowduinoPixelFx::FadeOut},
     {"PULSE", ShowduinoPixelFx::Pulse},
+    {"WAVE", ShowduinoPixelFx::Pulse},
     {"BREATHE", ShowduinoPixelFx::Breathe},
     {"FLICKER", ShowduinoPixelFx::Flicker},
+    {"UV_FLICKER", ShowduinoPixelFx::Flicker},
     {"CANDLE", ShowduinoPixelFx::Candle},
+    {"EMBER", ShowduinoPixelFx::Candle},
     {"FIRE", ShowduinoPixelFx::Fire},
     {"LIGHTNING", ShowduinoPixelFx::Lightning},
     {"STROBE", ShowduinoPixelFx::Strobe},
+    {"FLASH", ShowduinoPixelFx::Strobe},
     {"RANDOM_STROBE", ShowduinoPixelFx::RandomStrobe},
     {"CHASE", ShowduinoPixelFx::Chase},
+    {"THEATRE", ShowduinoPixelFx::Chase},
+    {"THEATER", ShowduinoPixelFx::Chase},
     {"BOUNCE", ShowduinoPixelFx::Bounce},
+    {"SCANNER", ShowduinoPixelFx::Bounce},
+    {"RIPPLE", ShowduinoPixelFx::Bounce},
     {"COMET", ShowduinoPixelFx::Comet},
+    {"METEOR", ShowduinoPixelFx::Comet},
     {"WIPE", ShowduinoPixelFx::Wipe},
+    {"COLOUR_WIPE", ShowduinoPixelFx::Wipe},
+    {"COLOR_WIPE", ShowduinoPixelFx::Wipe},
     {"REVERSE_WIPE", ShowduinoPixelFx::ReverseWipe},
     {"BUILD", ShowduinoPixelFx::Build},
     {"SPARKLE", ShowduinoPixelFx::Sparkle},
+    {"CONFETTI", ShowduinoPixelFx::Sparkle},
     {"TWINKLE", ShowduinoPixelFx::Twinkle},
     {"GLITCH", ShowduinoPixelFx::Glitch},
     {"WARNING", ShowduinoPixelFx::Warning},
     {"WARNING_RED", ShowduinoPixelFx::Warning},
+    {"POLICE", ShowduinoPixelFx::Warning},
     {"PORTAL", ShowduinoPixelFx::Portal},
     {"PORTAL_GLOW", ShowduinoPixelFx::Portal},
     {"RAINBOW", ShowduinoPixelFx::Rainbow},
@@ -158,6 +186,7 @@ inline ShowduinoPixelSegmentState showduinoPixelDefaultSegment() {
   s.randomness = 70;
   s.reverse = false;
   s.durationMs = 0;
+  s.fadeMs = 0;
   s.startedMs = 0;
   s.lastStepMs = 0;
   s.phase = 0;

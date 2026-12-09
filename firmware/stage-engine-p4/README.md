@@ -25,7 +25,7 @@ Node     --ESP-NOW--> ESP32-S3 Comms Controller --UART--> this Show Engine
 ## Current implemented foundation
 
 - Authoritative show/emergency runtime.
-- Persistent P4 SD production discovery and transactional bounded `PIXEL` / `AUDIO` / `LAMP` / `MOSFET` / `TEST` / `LOG` timeline loading.
+- Persistent P4 SD production discovery and transactional bounded `PIXEL` / `AUDIO` / `AMBIENCE` / `LAMP` / `MOSFET` / `ESTOP` (pixel-only) / `TEST` / `LOG` timeline loading.
 - Start/pause/resume/stop timeline execution independent of Director/browser presence.
 - Dedicated S3 Comms UART on P4 GPIO4/5.
 - P4 onboard ES8311 system/safety audio.
@@ -35,9 +35,9 @@ Node     --ESP-NOW--> ESP32-S3 Comms Controller --UART--> this Show Engine
 - GPIO23 local segmented theatrical Show Pixel Engine with shared 25-FX vocabulary.
 - Two persistent function-agnostic Generic I/O lines: GPIO46 (line 1) and GPIO47 (line 2); GPIO48 reserved.
 - Plug-in Bus, storage, diagnostics and optional network foundations.
-- Optional Studio RAM timeline ingest (`/api/studio-timeline`) for PIXEL and AUDIO:NODE cues. This is commissioning-only; a loaded show does not depend on the WebUI.
+- Optional Studio RAM timeline ingest (`/api/studio-timeline`) for PIXEL, AUDIO:NODE, MOSFET, LAMP and INTERNAL:LOG/TEST cues. Ambience (`p4-ambience`) still needs the persist path. This is commissioning-only; a loaded show does not depend on the WebUI.
 
-Persistent production format v1 accepts bounded `PIXEL`, `AUDIO`, `LAMP`, `MOSFET`, `ESTOP` (pixel-only), `TEST` and `LOG` cues. SHDO v2 authoring packages are validated/compiled by the P4 deploy path into the runtime `manifest.json` + `timeline.json` representation; arbitrary SHDO JSON is not executed directly. ESTOP pixel cues persist; production cues cannot assert or clear Emergency. The full theatrical feature set and mixed-device physical acceptance remain incomplete.
+Persistent production format v1 accepts bounded `PIXEL`, `AUDIO`, `AMBIENCE`, `LAMP`, `MOSFET`, `ESTOP` (pixel-only), `TEST` and `LOG` cues. SHDO v2 authoring packages are validated/compiled by the P4 deploy path into the runtime `manifest.json` + `timeline.json` representation; arbitrary SHDO JSON is not executed directly. ESTOP pixel cues persist; production cues cannot assert or clear Emergency. The full theatrical feature set and mixed-device physical acceptance remain incomplete.
 
 ## Arduino build / flash
 

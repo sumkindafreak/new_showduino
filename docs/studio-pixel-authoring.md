@@ -22,6 +22,18 @@ Segment 4  CANDLE WALL      pixels 56-79
 
 During show design, the operator should work with those named regions rather than repeatedly typing pixel indexes.
 
+## Slot allocation is time-aware (DOC-05)
+
+A segment *slot* (0–15) is not owned forever by the first clip that uses it. The firmware allocator (`shdoAllocatePixelSlot()` in `protocol/showduino_shdo.h`) and Studio's `allocatePixelSegments()` agree on this rule:
+
+- A slot is busy only from a clip's start until its end (`startMs + durationMs`). A named segment reused at non-overlapping times is legal — the same slot serves both clips.
+- If the requested slot is busy at the clip's start time, the clip is silently reassigned to the lowest free slot (Studio warns, naming the new slot; the firmware does the same at compile time).
+- Clips with no explicit segment take successive free slots (auto clips consume slots in start order).
+- A clip with no duration holds its slot until another clip supersedes it — it never frees the slot on its own.
+- If all 16 slots are busy at a clip's start time, the clip is refused. Reuse an explicit segment after its effect ends.
+
+So "duplicate segment" is not an error by itself — only two clips on the same slot at overlapping times is a conflict, and the allocator resolves it by moving the later clip. The P4 remains the final validator: its compile-time allocation is authoritative, and Studio's preview must match it.
+
 ## Why segments are the Studio primitive
 
 ```text

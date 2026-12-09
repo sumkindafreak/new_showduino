@@ -1,13 +1,20 @@
 Audio + Dual Pixel Bench — 60 seconds
 
-Required: P4 0.6.11 (fixes rejection of Emergency Node pixel timeline cues).
-The local P4 source has this fix. No other firmware change is required.
+Required: current P4 firmware with the Emergency Node pixel timeline
+route (ESTOP:NODE:PIXEL:). The local P4 source has this fix. No other
+firmware change is required.
 
 1. Copy bench_sync.wav onto the AUDIO NODE SD card:
    /showduino/audio/bench_sync.wav
 2. Keep the working Audio Node output setting (LINE for your headphone jack).
-3. Import audio_dual_pixel_bench.shdo through your normal Studio production
-   import/deploy workflow, select the production on Director, and press PLAY.
+3. Deploy through Studio: import audio-dual-pixel-bench.shdo, then Deploy.
+   RAM deploy is a one-off run — it loads the timeline into the P4's
+   memory for this run only and does not save the production. Select
+   the production on the Director and press PLAY.
+   To keep the production on the box, use the local console's
+   Persist to SD workflow instead: it writes the production to
+   /showduino/productions/ on the P4 SD card. Load it later with
+   PRODUCTION:LOAD:<id>, then start it from the Director as usual.
    A .shdo is an authoring file; do not rename it timeline.json.
 4. Both programmable lines must already be configured for at least 10 pixels.
    This show uses their first 10 pixels and does not change saved counts.
@@ -32,6 +39,7 @@ should turn emergency white. Audio follows your existing emergency asset
 configuration, not this bench melody. Release and clear using the normal
 manual procedure; the production must not resume automatically.
 
-Checked against the current SHDO v2 routes, effect names and 64-byte cue limit.
+Checked with Studio deploy: 171 commands, longest 44 characters —
+inside the 63-character P4 timeline limit.
 Not yet played on hardware. This targets the current Audio peer and all online
 Emergency peers exposed by the estop-node-pixels route.

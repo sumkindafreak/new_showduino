@@ -4,11 +4,18 @@
 #include "EspNowLampTransport.h"
 #include "../BoardConfig.h"
 #include "../../../protocol/showduino_lamp_node.h"
+#include "../../../protocol/showduino_cue_dedup.h"
+#include "../../../protocol/showduino_show_clock.h"
 #include "../../../protocol/showduino_node_packet.h"
 #include "../../../protocol/showduino_log.h"
 
 static uint32_t sLastAnnounce = 0;
 static uint32_t sActiveSeq = 0;
+// Round-2 retry deduplication + show clock (pause/resume). A retried
+// FX/IGNITE re-sends LAMP:ACCEPTED without restarting the flame, so a
+// lost ACK can never restart an effect mid-burn.
+static ShowduinoCueDedup::CueDedup sDedup;
+static ShowduinoShowClock::ShowClock sShowClock;
 
 static bool isRoutineLampReport(const char *line) {
   if (!line) return true;
@@ -100,6 +107,56 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
   lampNodeStateSetLastCommand(command);
   if (fromShow) lampNodeStateNoteComms();
 
+  // Round-2 pause/resume: show-clock commands arrive as
+  // LAMP:NODE:<id>:SHOW:... or LAMP:SHOW:... (P4 broadcast). They run
+  // before command parsing: a pause must freeze the flame even
+  // without a fresh grant. Emergency refuses them, and a pause
+  // interrupted by ESTOP stays refused after the clear until a fresh
+  // show (SHOW:CLOCK:0).
+  {
+    const char *show = strstr(command, "SHOW:");
+    if (show && (show == command || show[-1] == ':')) {
+      const bool emergency = lampEngineEmergency();
+      uint32_t showMs = 0;
+      if (ShowduinoShowClock::ShowClock::parseShowTime(show, "SHOW:PAUSE:", &showMs)) {
+        char line[64];
+        if (sShowClock.paused && lampEngineShowPaused()) {
+          sShowClock.pause(showMs, millis(), emergency);
+          snprintf(line, sizeof(line), "LAMP:SHOW:PAUSED:%lu", (unsigned long)showMs);
+        } else if (sShowClock.pause(showMs, millis(), emergency) &&
+                   lampEngineOnShowPaused(millis())) {
+          snprintf(line, sizeof(line), "LAMP:SHOW:PAUSED:%lu", (unsigned long)showMs);
+        } else {
+          snprintf(line, sizeof(line), "LAMP:SHOW:PAUSE:REJECTED:EMERGENCY");
+        }
+        report(line, sequence);
+        return;
+      }
+      if (ShowduinoShowClock::ShowClock::parseShowTime(show, "SHOW:RESUME:", &showMs)) {
+        char line[64];
+        if (sShowClock.estopWhilePaused) {
+          snprintf(line, sizeof(line),
+                   "LAMP:SHOW:RESUME:REJECTED:ESTOP_INTERRUPTED_PAUSE");
+        } else if (sShowClock.resume(showMs, millis(), emergency)) {
+          lampEngineOnShowResumed(millis());
+          snprintf(line, sizeof(line), "LAMP:SHOW:RESUMED:%lu", (unsigned long)showMs);
+        } else {
+          snprintf(line, sizeof(line), "LAMP:SHOW:RESUME:REJECTED:EMERGENCY");
+        }
+        report(line, sequence);
+        return;
+      }
+      if (ShowduinoShowClock::ShowClock::parseShowTime(show, "SHOW:CLOCK:", &showMs)) {
+        if (!sShowClock.apply(show, millis(), emergency)) {
+          report("LAMP:SHOW:CLOCK:REJECTED:EMERGENCY", sequence);
+        }
+        return;
+      }
+      report("LAMP:FAILED:0:BAD_COMMAND", sequence);
+      return;
+    }
+  }
+
   ShowduinoLampCommand parsed;
   const ShowduinoLampCmd cmd = showduino_lamp_parse_command(command, &parsed);
   if (cmd == SHOWDUINO_LAMP_CMD_NONE) {
@@ -134,6 +191,7 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
 
   if (cmd == SHOWDUINO_LAMP_CMD_EMERGENCY_STOP) {
     lampEngineOnEmergency(true);
+    sShowClock.onEmergency(millis());
     lampNodeStateSetShowControlled(false);
     lampNodeStateSet(SHOWDUINO_LAMP_ST_EMERGENCY);
     char line[48];
@@ -144,6 +202,9 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
 
   if (cmd == SHOWDUINO_LAMP_CMD_EMERGENCY_CLEAR) {
     lampEngineOnEmergency(false);
+    // The clock latch is NOT cleared here on purpose: if ESTOP fired
+    // while paused, RESUME stays refused until a fresh show.
+    sShowClock.onEmergencyCleared();
     lampNodeStateSetShowControlled(false);
     if (lampNodeState() != SHOWDUINO_LAMP_ST_FAULT) {
       lampNodeStateSet(lampEspNowHaveComms() ? SHOWDUINO_LAMP_ST_STANDALONE
@@ -155,7 +216,33 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
     return;
   }
 
-  if (cmd == SHOWDUINO_LAMP_CMD_OFF || cmd == SHOWDUINO_LAMP_CMD_STOP) {
+  // Round-2 retry deduplication: a show-origin FX / SOLID / OFF /
+  // STOP / IGNITE / EXTINGUISH with a non-zero seq that this node
+  // already executed is a lost-ACK retry. Re-send LAMP:ACCEPTED
+  // without restarting the flame (or re-extinguishing it). A stale
+  // seq is never executed.
+  if (fromShow && sequence &&
+      (cmd == SHOWDUINO_LAMP_CMD_SOLID || cmd == SHOWDUINO_LAMP_CMD_FX ||
+       cmd == SHOWDUINO_LAMP_CMD_OFF || cmd == SHOWDUINO_LAMP_CMD_STOP ||
+       cmd == SHOWDUINO_LAMP_CMD_IGNITE || cmd == SHOWDUINO_LAMP_CMD_EXTINGUISH)) {
+    const ShowduinoCueDedup::DedupResult seen =
+        sDedup.shouldExecute(sequence, command);
+    if (seen == ShowduinoCueDedup::DedupResult::Duplicate) {
+      char acc[48];
+      snprintf(acc, sizeof(acc), "LAMP:ACCEPTED:%lu", (unsigned long)sequence);
+      report(acc, sequence);
+      return;
+    }
+    if (seen == ShowduinoCueDedup::DedupResult::Stale) {
+      char line[64];
+      snprintf(line, sizeof(line), "LAMP:FAILED:%lu:STALE", (unsigned long)sequence);
+      report(line, sequence);
+      return;
+    }
+  }
+
+  if (cmd == SHOWDUINO_LAMP_CMD_OFF || cmd == SHOWDUINO_LAMP_CMD_STOP ||
+      cmd == SHOWDUINO_LAMP_CMD_EXTINGUISH) {
     goIdle();
     char line[48];
     snprintf(line, sizeof(line), "LAMP:IDLE:%lu", (unsigned long)sequence);
@@ -215,6 +302,19 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
   }
 
   if (cmd == SHOWDUINO_LAMP_CMD_TEST) {
+    parsed.cmd = SHOWDUINO_LAMP_CMD_FX;
+    parsed.fx = SHOWDUINO_LAMP_FX_CARBIDE_FLAME;
+    parsed.speed = 0;
+    parsed.intensity = 255;
+    startFx(parsed, sequence, fromShow);
+    return;
+  }
+
+  // Round-2: IGNITE was previously parsed but never handled — the
+  // compiler emits LAMP:NODE:<id>:IGNITE as the first lamp cue of a
+  // show and the C3 node silently dropped it. Ignite is the carbide
+  // flame (same as the local test flame), mirroring the S3 lamp node.
+  if (cmd == SHOWDUINO_LAMP_CMD_IGNITE) {
     parsed.cmd = SHOWDUINO_LAMP_CMD_FX;
     parsed.fx = SHOWDUINO_LAMP_FX_CARBIDE_FLAME;
     parsed.speed = 0;

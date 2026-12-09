@@ -14,6 +14,12 @@ void stageCommsSendLine(const char *line);
 
 static AudioNodeStatus sSt;
 static uint32_t sSeq = 1;
+static uint32_t sRouteDropped = 0; // AUD-M06: ROUTE lines dropped for exceeding the 180-char line
+// AUD-M08: set on a (re)connect until the first STATUS after it arrives.
+// The node may have kept playing through the outage while the P4's
+// receipts were cleared and its STOP cues were lost, so the first
+// STATUS is where a stale-playback mismatch is spotted.
+static bool sReconnectAwaitingStatus = false;
 static uint32_t sExecutionRequest = 0, sExecutionToken = 0;
 static uint32_t sExecutionQueryMs = 0;
 struct AudioReceipt { uint32_t seq = 0; uint32_t sent = 0; bool needsStart = false; };
@@ -46,6 +52,12 @@ static AudioReceipt *findReceipt(uint32_t seq) {
 static uint32_t sKeepaliveMs = 0;
 static uint32_t sPublishMs = 0;
 static uint32_t sInvMs = 0;
+// AUD-H02: inventory scan state. The old code requested
+// sSt.inventoryPage, which the node only echoes back, so it asked for
+// page 0 forever and only ever learned one file. The scan advances
+// sInvNextPage and remembers every page seen in sInvPagesSeen.
+static uint16_t sInvNextPage = 0;
+static uint64_t sInvPagesSeen = 0;
 static char sLastWire[24] = "";
 static char sLastDetail[96] = "";
 static char sLastInv[96] = "";
@@ -237,13 +249,24 @@ static void markRx() {
 
 static void route(uint32_t seq, const char *cmd) {
   char line[180];
-  snprintf(line, sizeof(line), "ROUTE:AUDIO:%lu:%s", (unsigned long)seq, cmd ? cmd : "");
+  // AUD-M06: the ROUTE line is 180 chars but the incoming command can be
+  // up to SHOWDUINO_COMMS_CMD_MAX (240). A truncated ROUTE line would
+  // reach the node as a different, shorter command. Drop it, count it
+  // and log it instead of sending a mangled line.
+  const int n = snprintf(line, sizeof(line), "ROUTE:AUDIO:%lu:%s", (unsigned long)seq, cmd ? cmd : "");
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    ++sRouteDropped;
+    SD_LOGW("AUDIO", "ROUTE dropped: command too long for 180-char line (%lu dropped)",
+            (unsigned long)sRouteDropped);
+    return;
+  }
   stageCommsSendLine(line);
 }
 
 void audioNodeLinkBegin() {
   sSt = AudioNodeStatus();
   clearExecution();
+  sReconnectAwaitingStatus = false;
   sLastWire[0] = '\0';
   sLastDetail[0] = '\0';
   sLastInv[0] = '\0';
@@ -294,10 +317,13 @@ void audioNodeLinkLoop() {
     route(sSeq++, "AUDIO:NODE:STATUS");
     if (sSt.pixelCapable) route(sSeq++, "PIXEL:STATUS");
   }
-  if (sSt.online && (millis() - sInvMs) >= 15000UL) {
+  // AUD-H02: poll the next unscanned page every 2 s until the inventory
+  // scan is complete, then keep a slow 15 s round-robin refresh so a file
+  // added to (or deleted from) the node SD is picked up.
+  if (sSt.online && (millis() - sInvMs) >= (sSt.inventoryScanComplete ? 15000UL : 2000UL)) {
     sInvMs = millis();
     char request[48];
-    snprintf(request, sizeof(request), "AUDIO:NODE:INVENTORY:%u", (unsigned)sSt.inventoryPage);
+    snprintf(request, sizeof(request), "AUDIO:NODE:INVENTORY:%u", (unsigned)sInvNextPage);
     route(sSeq++, request);
   }
   if ((millis() - sPublishMs) >= 3000UL) {
@@ -366,6 +392,18 @@ bool audioNodeLinkHandleReport(const char *line) {
       SD_LOGI("AUDIO", "Audio Node online FW=%s MAC=%s",
               sSt.firmware[0] ? sSt.firmware : "-",
               sSt.mac[0] ? sSt.mac : "-");
+      // AUD-H02: a (re)connected node may hold a different SD; restart
+      // the inventory scan from page 0.
+      sInvNextPage = 0;
+      sInvPagesSeen = 0;
+      sSt.inventoryKnownCount = 0;
+      sSt.inventoryScanComplete = false;
+      // AUD-M08: ask for the node's state right away instead of waiting
+      // up to 2 s for the keepalive STATUS poll. The node may have kept
+      // playing through the outage (its STOP cues are gone), and the P4
+      // needs to know that before the next cue decision.
+      sReconnectAwaitingStatus = true;
+      route(sSeq++, "AUDIO:NODE:STATUS");
     }
     route(sSeq++, "AUDIO:NODE:OWN:GRANT");
     if (sInvMs == 0) {
@@ -399,6 +437,22 @@ bool audioNodeLinkHandleReport(const char *line) {
     }
     if (st && strcmp(prevState, sSt.state) != 0) {
       SD_LOGI("AUDIO", "State -> %s", sSt.state);
+    }
+    if (sReconnectAwaitingStatus) {
+      sReconnectAwaitingStatus = false;
+      // AUD-M08: the node's receipts were cleared when it went offline
+      // and any cues fired during the outage are gone, so playback the
+      // node reports now is one the P4 has no live record of. Flag it —
+      // the P4 cannot safely stop it on its own (it cannot tell a loop
+      // the show still wants from one whose STOP was lost; that needs
+      // the show state and a resync handshake the node protocol does
+      // not have yet). The operator sees the node's state + asset in
+      // /api/system and can stop it by hand; a per-clip STOP later in
+      // the show will stop it if one is still scheduled.
+      if (st && (!strcmp(st, "PLAYING") || !strcmp(st, "LOOPING"))) {
+        SD_LOGW("AUDIO", "Reconnect: node still %s %s with no P4 playback record; check whether the show wants this sound",
+                st, sSt.asset[0] ? sSt.asset : "(unknown asset)");
+      }
     }
     publishState();
     return true;
@@ -475,6 +529,7 @@ bool audioNodeLinkHandleReport(const char *line) {
     char *total = strtok_r(nullptr, ":", &save);
     char *list = strtok_r(nullptr, ":", &save);
     sSt.inventoryRevision++;
+    const uint16_t prevTotal = sSt.inventoryTotal;
     if (page) sSt.inventoryPage = (uint16_t)atoi(page);
     if (total) sSt.inventoryTotal = (uint16_t)atoi(total);
     for (uint8_t i = 0; i < SHOWDUINO_AUDIO_INV_PER_PAGE; i++) sSt.inventory[i][0] = '\0';
@@ -490,6 +545,52 @@ bool audioNodeLinkHandleReport(const char *line) {
         item = comma ? comma + 1 : nullptr;
       }
     }
+    // AUD-H02: accumulate this page into the known-file cache. A changed
+    // total means files were added or removed on the node SD since the
+    // scan started, so the cache restarts from this page. Entries from a
+    // re-polled page are dropped first, so a deleted file stops being
+    // "known" when its page is refreshed.
+    const uint16_t pageIdx = page ? (uint16_t)atoi(page) : 0;
+    const uint16_t newTotal = total ? (uint16_t)atoi(total) : sSt.inventoryTotal;
+    if (total && newTotal != prevTotal) {
+      sSt.inventoryKnownCount = 0;
+      sInvPagesSeen = 0;
+      sSt.inventoryScanComplete = false;
+    }
+    for (uint16_t k = 0; k < sSt.inventoryKnownCount;) {
+      if (sSt.inventoryKnownPage[k] == pageIdx) {
+        const uint16_t last = (uint16_t)(sSt.inventoryKnownCount - 1);
+        if (k != last) {
+          strncpy(sSt.inventoryKnown[k], sSt.inventoryKnown[last],
+                  SHOWDUINO_AUDIO_REL_MAX);
+          sSt.inventoryKnown[k][SHOWDUINO_AUDIO_REL_MAX] = '\0';
+          sSt.inventoryKnownPage[k] = sSt.inventoryKnownPage[last];
+        }
+        sSt.inventoryKnownCount--;
+      } else {
+        k++;
+      }
+    }
+    for (uint8_t i = 0; i < SHOWDUINO_AUDIO_INV_PER_PAGE; i++) {
+      if (!sSt.inventory[i][0]) continue;
+      bool seen = false;
+      for (uint16_t k = 0; k < sSt.inventoryKnownCount; k++) {
+        if (!strcmp(sSt.inventoryKnown[k], sSt.inventory[i])) { seen = true; break; }
+      }
+      if (!seen && sSt.inventoryKnownCount < SHOWDUINO_AUDIO_INV_MAX) {
+        strncpy(sSt.inventoryKnown[sSt.inventoryKnownCount], sSt.inventory[i],
+                SHOWDUINO_AUDIO_REL_MAX);
+        sSt.inventoryKnown[sSt.inventoryKnownCount][SHOWDUINO_AUDIO_REL_MAX] = '\0';
+        sSt.inventoryKnownPage[sSt.inventoryKnownCount] = pageIdx;
+        sSt.inventoryKnownCount++;
+      }
+    }
+    if (pageIdx < 64) sInvPagesSeen |= (1ULL << pageIdx);
+    const uint16_t pages =
+        (uint16_t)((newTotal + SHOWDUINO_AUDIO_INV_PER_PAGE - 1) / SHOWDUINO_AUDIO_INV_PER_PAGE);
+    const uint64_t want = pages == 0 ? 0 : (pages >= 64 ? ~0ULL : ((1ULL << pages) - 1));
+    sSt.inventoryScanComplete = pages == 0 || (sInvPagesSeen & want) == want;
+    sInvNextPage = pages ? (uint16_t)((pageIdx + 1) % pages) : 0;
     sSt.pending = false;
     publishExtra(true);
     return true;
@@ -739,6 +840,28 @@ bool audioNodeLinkHandleCommand(const char *command, char *reply, size_t replyLe
     return true;
   }
 
+  // Round-2 pause/resume: show-clock commands (AUDIO:NODE:SHOW:CLOCK /
+  // PAUSE / RESUME:<showMs>) are routed directly, with no execution
+  // token and no receipt tracking — they are idempotent, and they must
+  // work even before the execution session is ready. Rejected under
+  // emergency (a pause must never mask an ESTOP) and when offline.
+  if (!strncmp(command, "AUDIO:NODE:SHOW:", 17)) {
+    if (emergencyLocked) {
+      if (reply && replyLen) strncpy(reply, "REJECTED:AUDIO:NODE:SHOW:EMERGENCY_ACTIVE", replyLen - 1);
+      return true;
+    }
+    if (!sSt.online) {
+      if (reply && replyLen) strncpy(reply, "REJECTED:AUDIO:NODE:OFFLINE", replyLen - 1);
+      return true;
+    }
+    const uint32_t showSeq = sSeq++;
+    route(showSeq, command);
+    if (reply && replyLen) {
+      snprintf(reply, replyLen, "AUDIO:NODE:SHOW:PENDING:%lu", (unsigned long)showSeq);
+    }
+    return true;
+  }
+
   char arg[80];
   int vol = -1;
   int fade = -1;
@@ -815,6 +938,20 @@ void audioNodeLinkOnEmergency(bool active) {
 
 const AudioNodeStatus &audioNodeLinkStatus() { return sSt; }
 
+// AUD-H02: deploy-time audio validation lookup. The compiler's clip
+// file (effects/door.wav) and the node's inventory names share the same
+// relative form; a leading '/' on either side is ignored.
+bool audioNodeLinkInventoryKnown(const char *rel) {
+  if (!rel || !rel[0]) return false;
+  if (*rel == '/') rel++;
+  for (uint16_t i = 0; i < sSt.inventoryKnownCount; i++) {
+    const char *known = sSt.inventoryKnown[i];
+    if (*known == '/') known++;
+    if (!strcmp(known, rel)) return true;
+  }
+  return false;
+}
+
 void audioNodeLinkAppendJson(String &json) {
   const uint32_t age = (sSt.lastRxMs && sSt.online) ? (millis() - sSt.lastRxMs) : 0;
   json += "{\n";
@@ -830,6 +967,8 @@ void audioNodeLinkAppendJson(String &json) {
   json += sSt.executionReady ? "true" : "false";
   json += ",\n    \"executionReceiptFailures\": ";
   json += String((unsigned long)sSt.executionReceiptFailures);
+  json += ",\n    \"routeDropped\": ";
+  json += String((unsigned long)sRouteDropped);
   json += ",\n    \"state\": \"";
   json += sSt.state;
   json += "\",\n    \"mac\": \"";
@@ -886,6 +1025,10 @@ void audioNodeLinkAppendJson(String &json) {
   json += String((unsigned)sSt.inventoryTotal);
   json += ",\n    \"inventoryPage\": ";
   json += String((unsigned)sSt.inventoryPage);
+  json += ",\n    \"inventoryScanComplete\": ";
+  json += sSt.inventoryScanComplete ? "true" : "false";
+  json += ",\n    \"inventoryKnownCount\": ";
+  json += String((unsigned)sSt.inventoryKnownCount);
   json += ",\n    \"soundInput\": {\n";
   json += "      \"ready\": ";
   json += sSt.soundReady ? "true" : "false";

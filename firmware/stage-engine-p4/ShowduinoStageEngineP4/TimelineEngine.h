@@ -43,6 +43,32 @@ public:
   bool AddMemoryCue(uint32_t timeMs, const char *command) {
     if (!memLoadActive || !command || !command[0]) return false;
     if (memLoadCount >= TIMELINE_MAX_CUES) return false;
+    // AUD-M04 + Round-2 retry deduplication (AUD-C01 / B-CUE-4) — merged:
+    // RAM staging rejects what the SD parser rejects (a command of 64+
+    // chars cannot fit the 64-byte cue slot; control characters are never
+    // valid in a timeline command), BUT an exact duplicate of a cue
+    // already staged (same time + same command) is a re-sent cue, not a
+    // new one — and on the RAM path a re-sent cue is the Director's retry
+    // after a lost ACK, so it is accepted (the sender's retry succeeded)
+    // without appending a second copy. The SD parser still rejects
+    // duplicates in files; the RAM path must not fail a good upload
+    // because its acknowledgement was lost. No family allow-list here:
+    // legacy Director timelines use P4-local AUDIO:PLAY:/AUDIO:STOP and
+    // must keep loading; the web envelope enforces families for HTTP
+    // uploads.
+    const size_t len = strlen(command);
+    if (len >= TIMELINE_CMD_LEN) return false;
+    for (size_t i = 0; i < len; i++) {
+      const unsigned char c = static_cast<unsigned char>(command[i]);
+      if (c < 0x20 || c == 0x7f) return false;
+    }
+    for (uint16_t i = 0; i < memLoadCount; ++i) {
+      if (loadingCues[i].timeMs == timeMs &&
+          strncmp(loadingCues[i].command, command, TIMELINE_CMD_LEN) == 0) {
+        Serial.println("[Timeline] duplicate staged cue ignored");
+        return true;
+      }
+    }
     if (!ensureLoadingCapacity(memLoadCount + 1)) return false;
     loadingCues[memLoadCount].timeMs = timeMs;
     strncpy(loadingCues[memLoadCount].command, command, TIMELINE_CMD_LEN - 1);
@@ -189,6 +215,14 @@ public:
   }
 
   void setDispatch(TimelineDispatchFn fn) { dispatchFn = fn; }
+
+  // Dispatch one command immediately, outside cue order. Used by
+  // ShowRuntimeOwner scene-state reconstruction (AUD-H24): latched-state cues
+  // from before a STARTAT point are re-sent verbatim (or rewritten by the
+  // caller) so the scene starts with its latched outputs in place.
+  void dispatchNow(const char *command) {
+    if (dispatchFn && command && command[0]) dispatchFn(command);
+  }
 
   void setShowName(const char *name) {
     strncpy(showName, name ? name : "", sizeof(showName) - 1);
