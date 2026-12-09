@@ -124,3 +124,23 @@ void mosfetOutputEngineResumeOnGrant() {
   // A fresh grant permits future commands; it must never replay old outputs.
   mosfetOutputEngineAllOff("FRESH_GRANT");
 }
+
+void mosfetOutputEnginePauseForShow(uint32_t nowMs) {
+  EngineLock lock;
+  if (!lock) { mosfetOutputEngineSafeGpioFirst(); return; }
+  showduino_mosfet_engine_pause(&sEng, nowMs);
+  mosfetIdentifierPixelsAllOff();
+  Serial.println("[MOSFET] SHOW PAUSE: all effects cancelled");
+}
+
+void mosfetOutputEngineResumeForShow(uint32_t nowMs) {
+  EngineLock lock;
+  if (!lock) return;
+  showduino_mosfet_engine_resume(&sEng, nowMs);
+  Serial.println("[MOSFET] SHOW RESUME: no previous output restored");
+}
+
+bool mosfetOutputEngineShowPaused() {
+  EngineLock lock;
+  return !lock || showduino_mosfet_engine_show_paused(&sEng) != 0;
+}

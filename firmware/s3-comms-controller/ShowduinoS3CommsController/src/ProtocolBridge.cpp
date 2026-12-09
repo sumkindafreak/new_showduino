@@ -1,4 +1,5 @@
 #include "ProtocolBridge.h"
+#include "../../../protocol/showduino_reconcile_frames.h"
 #include "CommsUart.h"
 #include "EspNowTransport.h"
 #include "web/CommsWebTunnel.h"
@@ -253,6 +254,18 @@ static void forwardToMosfetNode(const char *id, const char *command, uint32_t se
 static void onNodeCommand(const char *nodeType, const char *command, uint32_t sequence) {
   if (!nodeType || !command) return;
   char line[SHOWDUINO_COMMS_LINE_MAX + 1];
+  if (!strncmp(command, ShowduinoReconcileFrames::kSourcePrefix, 7)) {
+    uint8_t source[6];
+    if (!ShowduinoReconcileFrames::unwrapSource(command, source)) return;
+    // Reconciliation is not emergency telemetry or a discovery announcement.
+    if (strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_AUDIO) &&
+        strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_LAMP) &&
+        strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_PIXEL) &&
+        strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_MOSFET)) return;
+    const int n = snprintf(line, sizeof(line), "NODE:%s:%s", nodeType, command);
+    if (n > 0 && static_cast<size_t>(n) < sizeof(line)) commsUartWriteLine(line);
+    return;
+  }
   snprintf(line, sizeof(line), "NODE:%s:%s", nodeType, command);
 
   /* Emergency assertions skip normal telemetry bookkeeping latency. */

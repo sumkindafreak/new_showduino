@@ -1,4 +1,5 @@
 #include "EspNowTransport.h"
+#include "../../../protocol/showduino_reconcile_frames.h"
 #include "../BoardConfig.h"
 #include "../../../protocol/showduino_legacy_strings.h"
 #include "../../../protocol/showduino_log.h"
@@ -271,6 +272,29 @@ static void onEspNowReceive(const uint8_t *macAddr, const uint8_t *incomingData,
     np.nodeType[SHOWDUINO_NODE_TYPE_MAX - 1] = '\0';
     np.command[SHOWDUINO_NODE_COMMAND_MAX - 1] = '\0';
     sRxCount++;
+    // RS1SRC is reserved for locally generated source metadata. A radio
+    // sender cannot supply its own wrapper or refresh the peer table with
+    // fragments. Normal packets continue down the original receive path.
+    if (!strncmp(np.command, "RS1SRC:", 7)) {
+      sRejected++;
+      return;
+    }
+    if (!strncmp(np.command, "RS1:", 4)) {
+      const uint8_t *source = nullptr;
+#if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+      if (recvInfo) source = recvInfo->src_addr;
+#else
+      source = macAddr;
+#endif
+      char wrapped[ShowduinoReconcileFrames::kSourceCapacity];
+      if (!ShowduinoReconcileFrames::wrapSource(wrapped, sizeof(wrapped),
+                                               source, np.command)) {
+        sRejected++;
+        return;
+      }
+      if (sNodeHandler) sNodeHandler(np.nodeType, wrapped, np.sequence);
+      return;
+    }
 #if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
     if (recvInfo && recvInfo->src_addr) {
       if (strcmp(np.nodeType, SHOWDUINO_LEGACY_NODETYPE_AUDIO) == 0) {

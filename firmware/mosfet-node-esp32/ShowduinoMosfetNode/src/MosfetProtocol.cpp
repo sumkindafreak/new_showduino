@@ -1,4 +1,5 @@
 #include "MosfetProtocol.h"
+#include "../../../protocol/showduino_reconcile_frames.h"
 #include "MosfetIdentity.h"
 #include "MosfetNodeState.h"
 #include "MosfetOutputEngine.h"
@@ -81,14 +82,18 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   if (!lock) return false;
   // AUD-M08 (Round 3): remember the last routed seq from the P4 for
   // the reconcile snapshot (LASTSEQ).
-  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence) sLastRoutedSeq = sequence;
+  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence && strcmp(command, "MOSFET:RECONCILE")) sLastRoutedSeq = sequence;
   // Round-2 pause/resume: show-clock commands arrive as
   // MOSFET:SHOW:CLOCK|PAUSE|RESUME:<showMs> (P4 broadcast, one ROUTE
   // per node). They run before the ownership gate: a pause must freeze
-  // fades/pulses even without a fresh grant. Emergency refuses them,
+  // cancel physical effects even without a fresh grant. Emergency refuses them,
   // and a pause interrupted by ESTOP stays refused after the clear
   // until a fresh show (SHOW:CLOCK:0).
-  if (!strncmp(command, "MOSFET:SHOW:", 13)) {
+  if (!strncmp(command, "MOSFET:SHOW:", sizeof("MOSFET:SHOW:") - 1)) {
+    if (origin != SHOWDUINO_CMD_ORIGIN_SHOW) {
+      mosfetEspNowSend("MOSFET:SHOW:REJECTED:ORIGIN", sequence);
+      return false;
+    }
     const char *bare = command + 7;  // "SHOW:PAUSE:<showMs>"
     const bool emergency = mosfetNodeStateEmergency();
     uint32_t showMs = 0;
@@ -123,6 +128,9 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
     if (ShowduinoShowClock::ShowClock::parseShowTime(bare, "SHOW:CLOCK:", &showMs)) {
       if (!sShowClock.apply(bare, millis(), emergency)) {
         mosfetEspNowSend("MOSFET:SHOW:CLOCK:REJECTED:EMERGENCY", sequence);
+      } else if (showMs == 0) {
+        // Fresh show clears the pause gate, not previous output levels.
+        mosfetOutputEngineResumeForShow(millis());
       }
       return true;
     }
@@ -135,19 +143,21 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   // node's own emergency gate (showduino_mosfet_can_accept) — the
   // P4-side refusal is belt-and-braces.
   if (!strcmp(command, "MOSFET:RECONCILE")) {
+    if (!(origin == SHOWDUINO_CMD_ORIGIN_SHOW) || !sequence) return false;
     uint8_t lv[4];
     mosfetOutputEngineLevels(lv);
-    char line[160];
-    snprintf(line, sizeof(line),
+    char line[ShowduinoReconcileFrames::kMaxSnapshot + 1];
+    const int formattedLength = snprintf(line, sizeof(line),
              "RECONCILE:SNAPSHOT:MOSFET:ID=%s:LASTSEQ=%lu:SHOWMS=%lu:EM=%u:CLOCK=1:"
              "O=%u,%u,%u,%u",
              mosfetIdentityId(), (unsigned long)sLastRoutedSeq,
              (unsigned long)sShowClock.now(millis()),
              mosfetNodeStateEmergency() ? 1u : 0u,
              (unsigned)lv[0], (unsigned)lv[1], (unsigned)lv[2], (unsigned)lv[3]);
-    mosfetEspNowSend(line, sequence);
-    Serial.printf("[MOSFET] %s\n", line);
-    return true;
+    const bool sent = ShowduinoReconcileFrames::sendSnapshot(
+        line, formattedLength, sizeof(line), sequence, mosfetEspNowSend);
+    if (!sent) Serial.println("[MOSFET] Reconcile snapshot refused or incomplete");
+    return sent;
   }
   ShowduinoMosfetCmd cls = showduino_mosfet_classify_command(command);
   ShowduinoMosfetFail gate = showduino_mosfet_can_accept(mosfetNodeStateGet(), cls, origin);

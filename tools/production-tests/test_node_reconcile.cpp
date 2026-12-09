@@ -107,11 +107,31 @@ int main() {
     CHECK(!parseSnapshot("STATUS:IDLE:V80:-:NONE", s));
     CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:WAT:ID=X:EM=0:CLOCK=1", s));
     CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:AUDIO:EM=0:CLOCK=1:STATE=IDLE", s));  // no ID
-    // A MOSFET level > 100 refuses the whole O= field (levels stay 0);
-    // the snapshot itself still parses.
+    // A missing or invalid level vector is not evidence that outputs are off.
     NodeSnapshot m;
-    CHECK(parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1:O=101,0,0,0", m));
-    CHECK(m.valid && !m.mosfetAnyOn);  // refused field leaves levels at 0
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1:O=101,0,0,0", m));
+    CHECK(!m.valid && !strcmp(m.parseError, "BAD_LEVELS"));
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1", m));
+    CHECK(!m.valid && !strcmp(m.parseError, "MISSING_LEVELS"));
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1:O=0,0,0", m));
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1:O=0,0,0,0,0", m));
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1:O=0,x,0,0", m));
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1:O=0,0,0,0:O=100,0,0,0", m));
+    CHECK(!m.valid && !strcmp(m.parseError, "DUPLICATE_LEVELS"));
+    CHECK(parseSnapshot("RECONCILE:SNAPSHOT:MOSFET:ID=M1:EM=0:CLOCK=1:O=0,0,0,0", m));
+    CHECK(m.valid && !m.mosfetAnyOn);
+  }
+
+  {
+    // Production Audio and C3 Lamp report colon-delimited MAC identities.
+    NodeSnapshot s;
+    CHECK(parseSnapshot("RECONCILE:SNAPSHOT:AUDIO:ID=AA:BB:CC:DD:EE:FF:LASTSEQ=87:SHOWMS=45200:EM=0:CLOCK=1:STATE=LOOPING:ASSET=bed.wav:PIXSEG=2", s));
+    CHECK(!strcmp(s.nodeId, "AA:BB:CC:DD:EE:FF"));
+    CHECK(s.lastSeq == 87 && s.audioLooping && !strcmp(s.audioAsset, "bed.wav"));
+    CHECK(parseSnapshot("RECONCILE:SNAPSHOT:LAMP:ID=01:23:45:67:89:ab:LASTSEQ=9:SHOWMS=1000:EM=0:CLOCK=1:FX=UNSTABLE_FLAME:ACTIVE=1", s));
+    CHECK(!strcmp(s.nodeId, "01:23:45:67:89:ab") && s.lampActive);
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:AUDIO:ID=AA:BB:CC:DD:EE:FF:ID=AUDIO-99:STATE=IDLE", s));
+    CHECK(!s.valid && !strcmp(s.parseError, "DUPLICATE_ID"));
   }
 
   // ---- 2. Phase mapping ------------------------------------------------
