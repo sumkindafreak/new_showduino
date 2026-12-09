@@ -37,6 +37,7 @@ typedef void (*ShowduinoMosfetWriteFn)(uint8_t channelIndex0, uint8_t levelPct);
 typedef struct ShowduinoMosfetEngine {
   ShowduinoMosfetChannel ch[SHOWDUINO_MOSFET_OUT_COUNT];
   ShowduinoMosfetWriteFn writeFn;
+  uint8_t showPaused;
 } ShowduinoMosfetEngine;
 
 static inline void showduino_mosfet_engine_write(ShowduinoMosfetEngine *e,
@@ -74,6 +75,28 @@ static inline void showduino_mosfet_engine_all_off(ShowduinoMosfetEngine *e,
   }
 }
 
+/* A show pause cancels physical effects, rather than extending their
+ * energised time. Resume only permits subsequent authorised cues. */
+static inline void showduino_mosfet_engine_pause(ShowduinoMosfetEngine *e,
+                                                 uint32_t nowMs) {
+  (void)nowMs;
+  if (!e) return;
+  e->showPaused = 1;
+  showduino_mosfet_engine_all_off(e, "SHOW_PAUSE");
+}
+
+static inline void showduino_mosfet_engine_resume(ShowduinoMosfetEngine *e,
+                                                  uint32_t nowMs) {
+  (void)nowMs;
+  if (!e || !e->showPaused) return;
+  showduino_mosfet_engine_all_off(e, "SHOW_RESUME_NO_RESTORE");
+  e->showPaused = 0;
+}
+
+static inline int showduino_mosfet_engine_show_paused(const ShowduinoMosfetEngine *e) {
+  return e ? (int)e->showPaused : 0;
+}
+
 static inline int showduino_mosfet_engine_set_level(ShowduinoMosfetEngine *e,
                                                     uint8_t channel1to4,
                                                     uint8_t level) {
@@ -82,6 +105,7 @@ static inline int showduino_mosfet_engine_set_level(ShowduinoMosfetEngine *e,
       !showduino_mosfet_level_ok(level)) {
     return 0;
   }
+  if (e->showPaused && level != 0) return 0;
   idx = (uint8_t)(channel1to4 - 1u);
   e->ch[idx].mode = level ? SHOWDUINO_MOSFET_MODE_HOLD : SHOWDUINO_MOSFET_MODE_OFF;
   e->ch[idx].target = level;
@@ -112,6 +136,7 @@ static inline int showduino_mosfet_engine_pulse(ShowduinoMosfetEngine *e,
       !showduino_mosfet_duration_ok(durationMs)) {
     return 0;
   }
+  if (e->showPaused) return 0;
   idx = (uint8_t)(channel1to4 - 1u);
   e->ch[idx].mode = SHOWDUINO_MOSFET_MODE_PULSE;
   e->ch[idx].target = level;
@@ -132,6 +157,7 @@ static inline int showduino_mosfet_engine_fade(ShowduinoMosfetEngine *e,
       !showduino_mosfet_duration_ok(durationMs)) {
     return 0;
   }
+  if (e->showPaused) return 0;
   idx = (uint8_t)(channel1to4 - 1u);
   e->ch[idx].mode = SHOWDUINO_MOSFET_MODE_FADE;
   e->ch[idx].fadeStart = e->ch[idx].level;
