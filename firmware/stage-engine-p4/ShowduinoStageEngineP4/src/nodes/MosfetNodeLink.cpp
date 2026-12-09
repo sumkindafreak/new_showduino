@@ -10,17 +10,35 @@ void stageCommsSendLine(const char *line);
 
 static MosfetNodeStatus sNodes[SHOWDUINO_MOSFET_NODE_MAX_NODES];
 static uint32_t sSeq = 1;
+static uint32_t sRouteDropped = 0; // AUD-M06: ROUTE lines dropped for exceeding the 200-char line
 static uint32_t sKeepaliveMs = 0;
 static uint32_t sPublishMs = 0;
 static char sLastWire[24] = "";
 static char sLastDetail[96] = "";
+// AUD-M08 (Round 3): show phase as this link sees it, shared by all
+// MOSFET slots (one show). Rules as in AudioNodeLink: emergency wins,
+// a RUNNING phase with no clock broadcast for 10 s is STOPPED.
+static ShowduinoNodeReconcile::ShowPhase sShowPhase =
+    ShowduinoNodeReconcile::ShowPhase::Stopped;
+static uint32_t sLastShowMs = 0;
+static uint32_t sLastClockMs = 0;
 
 static void routeTo(const char *id, uint32_t seq, const char *cmd) {
   char line[200];
-  snprintf(line, sizeof(line), "ROUTE:MOSFET:%s:%lu:%s",
+  // AUD-M06: see AudioNodeLink route() — a truncated ROUTE line would
+  // reach the node as a different, shorter command. Drop, count, log.
+  // (This line is 200 chars, so the prefix leaves room for a longer
+  // command than the 180-char links — the check still applies.)
+  const int n = snprintf(line, sizeof(line), "ROUTE:MOSFET:%s:%lu:%s",
            id && id[0] ? id : "MOSFET-01",
            (unsigned long)seq,
            cmd ? cmd : "");
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    ++sRouteDropped;
+    SD_LOGW("MOSFET", "ROUTE dropped: command too long for 200-char line (%lu dropped)",
+            (unsigned long)sRouteDropped);
+    return;
+  }
   stageCommsSendLine(line);
 }
 
@@ -180,10 +198,92 @@ const MosfetNodeStatus *mosfetNodeLinkSlot(uint8_t i) {
   return &sNodes[i];
 }
 
+// AUD-M08 (Round 3): reconcile helpers (rules as in AudioNodeLink).
+static ShowduinoNodeReconcile::ShowPhase reconcilePhase() {
+  using namespace ShowduinoNodeReconcile;
+  if (emergencyLocked) return ShowPhase::Emergency;
+  if (sShowPhase == ShowPhase::Running && sLastClockMs &&
+      (millis() - sLastClockMs) > 10000UL) {
+    return ShowPhase::Stopped;
+  }
+  return sShowPhase;
+}
+
+static bool snapshotsEqual(const ShowduinoNodeReconcile::NodeSnapshot &a,
+                           const ShowduinoNodeReconcile::NodeSnapshot &b) {
+  if (a.kind != b.kind || strcmp(a.nodeId, b.nodeId) != 0 ||
+      a.lastSeq != b.lastSeq || a.showMs != b.showMs ||
+      a.emergency != b.emergency || a.mosfetAnyOn != b.mosfetAnyOn) {
+    return false;
+  }
+  for (int i = 0; i < SHOWDUINO_MOSFET_OUT_COUNT; ++i) {
+    if (a.mosfetLevels[i] != b.mosfetLevels[i]) return false;
+  }
+  return true;
+}
+
+static void runReconcileFor(MosfetNodeStatus *st,
+                            const ShowduinoNodeReconcile::NodeSnapshot &snap,
+                            bool force) {
+  using namespace ShowduinoNodeReconcile;
+  if (!st) return;
+  if (!force && st->haveLastSnapshot && (millis() - st->reconcileMs) < 5000UL &&
+      snapshotsEqual(snap, st->lastSnapshot)) {
+    SD_LOGD("MOSFET", "Reconnect: identical snapshot re-delivered, reconcile skipped");
+    return;
+  }
+  st->lastSnapshot = snap;
+  st->haveLastSnapshot = true;
+
+  ExpectedState exp;
+  exp.kind = NodeKind::Mosfet;
+  strncpy(exp.nodeId, st->id, sizeof(exp.nodeId) - 1);
+  exp.wanted.mosfetWanted = st->wantMosfet;
+  for (int c = 0; c < SHOWDUINO_MOSFET_OUT_COUNT; ++c) {
+    exp.wanted.mosfetLevels[c] = st->wantLevels[c];
+  }
+  exp.wanted.untilMs = st->wantUntilMs;
+
+  ReconcileOutcome out = reconcileNode(snap, exp, reconcilePhase(), sLastShowMs,
+                                       &st->reconcileEpoch, st->reconcileResumeBase);
+  strncpy(st->reconcileSummary, out.summary, sizeof(st->reconcileSummary) - 1);
+  st->reconcileMs = millis();
+  st->reconcileNeedsOperator = out.needsOperator;
+
+  // MOSFET never resumes (safety): every corrective command is a stop
+  // or a clock resync, sent with a fresh seq. No resume seqs are used.
+  for (uint8_t i = 0; i < out.actionCount; ++i) {
+    const ReconcileAction &a = out.actions[i];
+    if (!a.command[0]) continue;
+    char wire[96];
+    if (a.kind == ActionKind::ResyncClock) {
+      if (!translateClockLine(a.command, "MOSFET", wire, sizeof(wire))) continue;
+    } else if (!strncmp(a.command, "MOSFET:NODE:", 13)) {
+      // Stop lines are node-qualified; the route path takes the
+      // MOSFET:-prefixed local form ("MOSFET:OUT:1:OFF").
+      snprintf(wire, sizeof(wire), "MOSFET:%s", a.command + 13);
+    } else {
+      strncpy(wire, a.command, sizeof(wire) - 1);
+      wire[sizeof(wire) - 1] = '\0';
+    }
+    routeTo(st->id, sSeq++, wire);
+  }
+  if (out.actionCount) {
+    SD_LOGI("MOSFET", "Reconnect reconciled %s: %s", st->id, out.summary);
+  }
+  char line[240];
+  snprintf(line, sizeof(line), "NODE:RECONCILE:MOSFET:%s:%s", st->id, out.summary);
+  sendToDirector(String(line));
+  publishState();
+}
+
 void mosfetNodeLinkBegin() {
   for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) sNodes[i] = MosfetNodeStatus();
   sLastWire[0] = '\0';
   sLastDetail[0] = '\0';
+  sShowPhase = ShowduinoNodeReconcile::ShowPhase::Stopped;
+  sLastShowMs = 0;
+  sLastClockMs = 0;
 }
 
 void mosfetNodeLinkAllOff(const char *reason) {
@@ -192,6 +292,10 @@ void mosfetNodeLinkAllOff(const char *reason) {
     if (!sNodes[i].used || !sNodes[i].id[0]) continue;
     routeTo(sNodes[i].id, sSeq++, "MOSFET:ALL:OFF");
     zeroCachedLevels(&sNodes[i]);
+    // AUD-M08 (Round 3): ALL OFF means nothing is wanted any more.
+    for (uint8_t c = 0; c < SHOWDUINO_MOSFET_OUT_COUNT; ++c) sNodes[i].wantLevels[c] = 0;
+    sNodes[i].wantMosfet = false;
+    sNodes[i].wantUntilMs = 0;
   }
   publishState();
 }
@@ -216,6 +320,23 @@ void mosfetNodeLinkLoop() {
       if (!sNodes[i].used || !sNodes[i].online) continue;
       routeTo(sNodes[i].id, sSeq++, emergencyLocked ? "EMERGENCY:STOP" : "MOSFET:OWN:GRANT");
       routeTo(sNodes[i].id, sSeq++, "MOSFET:STATUS");
+    }
+  }
+  // AUD-M08 (Round 3): snapshot wait timeout per node — see AudioNodeLink.
+  for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
+    MosfetNodeStatus &st = sNodes[i];
+    if (!st.used || !st.online) continue;
+    if (st.reconcileSession.tick(millis())) {
+      SD_LOGW("MOSFET", "Reconnect: node %s did not answer RECONCILE; STATUS poll only, state NOT reconciled",
+              st.id[0] ? st.id : "-");
+      char line[96];
+      snprintf(line, sizeof(line), "NODE:RECONCILE:MOSFET:%s:TIMEOUT:STATUS_ONLY",
+               st.id[0] ? st.id : "-");
+      sendToDirector(String(line));
+      st.reconcileNeedsOperator = true;
+      strncpy(st.reconcileSummary, "snapshot timeout: STATUS poll only, not reconciled",
+              sizeof(st.reconcileSummary) - 1);
+      st.reconcileMs = millis();
     }
   }
   if ((millis() - sPublishMs) >= 3000UL) publishState(true);
@@ -250,11 +371,41 @@ bool mosfetNodeLinkHandleReport(const char *line) {
               st->firmware[0] ? st->firmware : "-",
               st->mac[0] ? st->mac : "-");
       zeroCachedLevels(st);
+      // AUD-M08 (Round 3): reconcile handshake — new epoch, per-epoch
+      // resume block, snapshot query. ANNOUNCE is periodic, so this
+      // runs only on the offline -> online transition. STATUS follows
+      // as the fallback.
+      st->reconcileEpoch.noteReconnect();
+      st->reconcileResumeBase = sSeq;
+      sSeq += 8;
+      st->reconcileSession.begin(millis());
+      if (st->id[0]) routeTo(st->id, sSeq++, "MOSFET:RECONCILE");
     }
     if (st->id[0]) {
       routeTo(st->id, sSeq++, emergencyLocked ? "EMERGENCY:STOP" : "MOSFET:OWN:GRANT");
       routeTo(st->id, sSeq++, "MOSFET:STATUS");
     }
+    publishState();
+    return true;
+  }
+
+  // AUD-M08 (Round 3): the reconcile snapshot for one MOSFET node.
+  if (!strncmp(p, "RECONCILE:SNAPSHOT:", 19)) {
+    ShowduinoNodeReconcile::NodeSnapshot snap;
+    if (!ShowduinoNodeReconcile::parseSnapshot(p, snap)) {
+      SD_LOGW("MOSFET", "Reconnect: unparseable snapshot (%s)",
+              snap.parseError[0] ? snap.parseError : "?");
+      sendToDirector("NODE:RECONCILE:MOSFET:SNAPSHOT_UNPARSEABLE");
+      return true;
+    }
+    MosfetNodeStatus *st = snap.nodeId[0] ? findById(snap.nodeId) : nullptr;
+    if (!st) {
+      SD_LOGW("MOSFET", "Reconnect: snapshot for unknown node %s",
+              snap.nodeId[0] ? snap.nodeId : "-");
+      return true;
+    }
+    st->reconcileSession.onSnapshot(millis());
+    runReconcileFor(st, snap, false);
     publishState();
     return true;
   }
@@ -370,6 +521,54 @@ bool mosfetNodeLinkHandleCommand(const char *command, char *reply, size_t replyL
 
   const uint32_t seq = sSeq++;
   if (st) st->lastSeq = seq;
+  // AUD-M08 (Round 3): remember the wanted MOSFET levels — the P4's
+  // safety expectation at reconcile time. Used ONLY to tell a wanted
+  // ON channel (keep) from a stale one (stop); never re-issued.
+  //   OUT:<ch>:ON -> 100 (indefinite); LEVEL:<n> -> n (indefinite);
+  //   PULSE:<level>:<ms> -> level until the pulse deadline in show
+  //   time (0 when no clock has been seen yet: treated as indefinite);
+  //   OFF / ALL:OFF -> 0.
+  // FADE is deliberately NOT tracked: mid-fade the reported level is
+  // between the old and target levels, so any recorded expectation
+  // would be wrong and the reconciler would stop the channel as
+  // "wrong level" (the safe direction — off is safe — but a needless
+  // stop mid-fade). A reconnect during a fade stops the channel and
+  // flags the operator instead; see the spec.
+  if (st) {
+    if (!strcmp(local, "MOSFET:ALL:OFF")) {
+      for (uint8_t c = 0; c < SHOWDUINO_MOSFET_OUT_COUNT; ++c) st->wantLevels[c] = 0;
+      st->wantMosfet = false;
+      st->wantUntilMs = 0;
+    } else if (!strncmp(local, "MOSFET:OUT:", 11)) {
+      int ch = 0;
+      if (sscanf(local + 11, "%d:", &ch) == 1 && ch >= 1 &&
+          ch <= SHOWDUINO_MOSFET_OUT_COUNT) {
+        const char *rest = strchr(local + 11, ':');
+        rest = rest ? rest + 1 : "";
+        if (!strcmp(rest, "OFF")) {
+          st->wantLevels[ch - 1] = 0;
+        } else if (!strcmp(rest, "ON")) {
+          st->wantLevels[ch - 1] = 100;
+          st->wantUntilMs = 0;
+        } else if (!strncmp(rest, "LEVEL:", 6)) {
+          const int level = atoi(rest + 6);
+          if (level >= 0 && level <= 100) {
+            st->wantLevels[ch - 1] = (uint8_t)level;
+            st->wantUntilMs = 0;
+          }
+        } else if (!strncmp(rest, "PULSE:", 6)) {
+          int level = 0, ms = 0;
+          if (sscanf(rest + 6, "%d:%d", &level, &ms) == 2 && level >= 0 &&
+              level <= 100 && ms > 0) {
+            st->wantLevels[ch - 1] = (uint8_t)level;
+            st->wantUntilMs = sLastShowMs ? (sLastShowMs + (uint32_t)ms) : 0;
+          }
+        }
+        st->wantMosfet = (st->wantLevels[0] || st->wantLevels[1] ||
+                          st->wantLevels[2] || st->wantLevels[3]);
+      }
+    }
+  }
   routeTo(id, seq, local);
   if (reply && replyLen) {
     snprintf(reply, replyLen, "MOSFET:PENDING:%s:%lu", id, (unsigned long)seq);
@@ -394,7 +593,16 @@ void mosfetNodeLinkOnEmergency(bool active) {
         strncpy(sNodes[i].state, "SAFE", sizeof(sNodes[i].state) - 1);
       }
     }
+    // AUD-M08 (Round 3): nothing is wanted after an emergency either
+    // way — the outputs stay off until a fresh cue authorises them.
+    for (uint8_t c = 0; c < SHOWDUINO_MOSFET_OUT_COUNT; ++c) sNodes[i].wantLevels[c] = 0;
+    sNodes[i].wantMosfet = false;
+    sNodes[i].wantUntilMs = 0;
   }
+  // AUD-M08 (Round 3): emergency phase tracking (conservative Paused
+  // after a clear — see audioNodeLinkOnEmergency).
+  sShowPhase = active ? ShowduinoNodeReconcile::ShowPhase::Emergency
+                      : ShowduinoNodeReconcile::ShowPhase::Paused;
   if (active) {
     /* Belt-and-braces explicit ALL OFF */
     for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
@@ -403,6 +611,39 @@ void mosfetNodeLinkOnEmergency(bool active) {
     }
   }
   publishState();
+}
+
+// AUD-M08 (Round 3): show ended — see audioNodeLinkOnShowStopped.
+void mosfetNodeLinkOnShowStopped() {
+  sShowPhase = ShowduinoNodeReconcile::ShowPhase::Stopped;
+  sLastShowMs = 0;
+  for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
+    for (uint8_t c = 0; c < SHOWDUINO_MOSFET_OUT_COUNT; ++c) sNodes[i].wantLevels[c] = 0;
+    sNodes[i].wantMosfet = false;
+    sNodes[i].wantUntilMs = 0;
+  }
+}
+
+// Round-2 pause/resume: show-clock broadcast, one ROUTE per known node.
+void mosfetNodeLinkBroadcastShow(const char *kind, uint32_t showMs) {
+  if (!kind || !*kind) return;
+  // AUD-M08 (Round 3): the show-clock broadcasts are this link's phase
+  // + show-time source at reconcile time. Recorded even when no node
+  // is online: the phase is the show's phase, and a node that
+  // reconnects later is reconciled against it.
+  sLastShowMs = showMs;
+  sLastClockMs = millis();
+  if (!strcmp(kind, "PAUSE")) {
+    sShowPhase = ShowduinoNodeReconcile::ShowPhase::Paused;
+  } else {
+    sShowPhase = ShowduinoNodeReconcile::ShowPhase::Running;
+  }
+  char local[64];
+  snprintf(local, sizeof(local), "MOSFET:SHOW:%s:%lu", kind, (unsigned long)showMs);
+  for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
+    if (!sNodes[i].used || !sNodes[i].id[0] || !sNodes[i].online) continue;
+    routeTo(sNodes[i].id, sSeq++, local);
+  }
 }
 
 void mosfetNodeLinkAppendJsonArray(String &json) {
@@ -435,6 +676,13 @@ void mosfetNodeLinkAppendJsonArray(String &json) {
     json += st.mac;
     json += "\",\n      \"lastContactMs\": ";
     json += String((unsigned long)age);
+    // AUD-M08 (Round 3): last reconcile outcome (Director/Studio diagnostics).
+    json += ",\n      \"reconcile\": {\n";
+    json += "        \"summary\": \"";
+    json += st.reconcileSummary;
+    json += "\",\n        \"needsOperator\": ";
+    json += st.reconcileNeedsOperator ? "true" : "false";
+    json += "\n      }";
     json += ",\n      \"outputs\": [\n";
     for (uint8_t o = 0; o < SHOWDUINO_MOSFET_OUT_COUNT; ++o) {
       if (o) json += ",\n";

@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "../../../protocol/showduino_mosfet_node.h"
+#include "../../../protocol/showduino_node_reconcile.h"
 
 struct MosfetNodeStatus {
   bool used = false;
@@ -23,6 +24,23 @@ struct MosfetNodeStatus {
   char state[20] = "OFFLINE";
   char capabilities[64] = "";
   char lastError[24] = "";
+  // AUD-M08 (Round 3): per-node reconcile state. wantLevels* is the
+  // P4's safety expectation (last LEVEL / PULSE / ON / OFF per
+  // channel): used ONLY to tell a wanted ON channel (keep) from a
+  // stale one (stop) — never re-issued. wantUntilMs is the earliest
+  // pulse deadline in show time (0 = indefinite / no clock yet).
+  // FADE commands are deliberately not tracked (see MosfetNodeLink.cpp).
+  ShowduinoNodeReconcile::NodeSeqEpoch reconcileEpoch;
+  ShowduinoNodeReconcile::ReconcileSession reconcileSession;
+  uint32_t reconcileResumeBase = 0;
+  uint8_t wantLevels[SHOWDUINO_MOSFET_OUT_COUNT] = {0, 0, 0, 0};
+  uint32_t wantUntilMs = 0;
+  bool wantMosfet = false;
+  ShowduinoNodeReconcile::NodeSnapshot lastSnapshot;
+  bool haveLastSnapshot = false;
+  char reconcileSummary[192] = "";
+  uint32_t reconcileMs = 0;
+  bool reconcileNeedsOperator = false;
 };
 
 void mosfetNodeLinkBegin();
@@ -30,6 +48,13 @@ void mosfetNodeLinkLoop();
 bool mosfetNodeLinkHandleReport(const char *line);
 bool mosfetNodeLinkHandleCommand(const char *command, char *reply, size_t replyLen);
 void mosfetNodeLinkOnEmergency(bool active);
+// AUD-M08 (Round 3): show ended (SHOW:STOP / finish / controlled stop /
+// load/unload) — see audioNodeLinkOnShowStopped.
+void mosfetNodeLinkOnShowStopped();
+// Round-2 pause/resume: broadcast a show-clock command (kind "CLOCK",
+// "PAUSE" or "RESUME", show time in ms) to every known MOSFET node as
+// MOSFET:SHOW:<kind>:<showMs>. Idempotent, no receipt tracked.
+void mosfetNodeLinkBroadcastShow(const char *kind, uint32_t showMs);
 void mosfetNodeLinkAllOff(const char *reason);
 void mosfetNodeLinkPublishToDirector();
 uint8_t mosfetNodeLinkOnlineCount();

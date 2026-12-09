@@ -63,3 +63,26 @@ g++ -std=c++17 -Wall -Wextra -I"$HERE/stubs" \
 # Audio execution token and monotonic sequence contract.
 g++ -std=c++17 -Wall -Wextra -o "$HERE/audio_execution_tests" "$HERE/test_audio_execution.cpp"
 "$HERE/audio_execution_tests"
+
+# Round-2 cue policy: classes / retries / failure decisions, retry
+# deduplication, remote show clock, MOSFET pause/resume.
+g++ -std=c++17 -Wall -Wextra -I"$HERE/../../protocol" \
+  -o "$HERE/cue_policy_tests" "$HERE/test_cue_policy.cpp"
+"$HERE/cue_policy_tests"
+
+# Round-3 node reconciliation (M08): snapshot parse, session timeout,
+# seq epoch, per-phase audio/pixel/lamp/mosfet reconcile, expired /
+# duplicate / safety / emergency rules.
+g++ -std=c++17 -Wall -Wextra -I"$HERE/../../protocol" \
+  -o "$HERE/node_reconcile_tests" "$HERE/test_node_reconcile.cpp"
+"$HERE/node_reconcile_tests"
+
+# Validator differential test (audit §11.3/§11.4): the standalone .shdo
+# validator (website repo, tools/shdo-validator/) must agree with the real
+# P4 compiler on every corpus file — error verdicts and, for accepted files,
+# exact cue counts. The diff script prints a skip note and exits 0 when no
+# website checkout is available (SHDO_VALIDATOR_CLI unset and no sibling
+# checkout); CI always provides one (see .github/workflows/shdo-host-tests.yml).
+g++ -std=c++17 -Wall -Wextra -I"$HERE/../../protocol" \
+  -o "$HERE/shdo_compile_cli" "$HERE/shdo_compile_cli.cpp"
+node "$HERE/shdo_validator_diff.cjs" --expect "$HERE/shdo_validator_expectations.json"

@@ -1,6 +1,7 @@
 #include "AudioNodeLink.h"
 #include <esp_random.h>
 #include "../../../protocol/showduino_audio_execution.h"
+#include "../../../protocol/showduino_node_reconcile.h"
 #include "../storage/StageLog.h"
 #include "../../../protocol/showduino_legacy_strings.h"
 #include "../../../protocol/showduino_protocol_version.h"
@@ -14,6 +15,59 @@ void stageCommsSendLine(const char *line);
 
 static AudioNodeStatus sSt;
 static uint32_t sSeq = 1;
+static uint32_t sRouteDropped = 0; // AUD-M06: ROUTE lines dropped for exceeding the 180-char line
+// AUD-M08: set on a (re)connect until the first STATUS after it arrives.
+// The node may have kept playing through the outage while the P4's
+// receipts were cleared and its STOP cues were lost, so the first
+// STATUS is where a stale-playback mismatch is spotted. (Round 3: the
+// snapshot handshake below supersedes this when the node answers
+// RECONCILE; this flag stays as the fallback for old firmware.)
+static bool sReconnectAwaitingStatus = false;
+// AUD-M08 (Round 3): full reconcile handshake state.
+//   sReconcileSession — wait for the snapshot after the RECONCILE query
+//     (2 s timeout, then STATUS-poll fallback + operator warning).
+//   sReconcileEpoch — per-node seq epoch: turned on every reconnect so
+//     pre-outage seqs are dead (never re-sent) and the node's wiped
+//     dedup table cannot be confused with the P4's. The resume-seq
+//     block (8 seqs, one per possible resume action) is allocated ONCE
+//     per epoch in sResumeSeqBase, so a second snapshot in the same
+//     epoch reuses the same seqs and an already-sent resume peeks as a
+//     Duplicate instead of double-firing.
+//   sShowPhase / sLastShowMs / sLastClockMs — the show phase as this
+//     link sees it, from the show-clock broadcasts it routes
+//     (CLOCK/PAUSE/RESUME), the output-reset choke point (OnShowStopped)
+//     and the emergency latch (reconcilePhase() overrides to Emergency
+//     while emergencyLocked). A RUNNING phase with no clock broadcast
+//     for 10 s is treated as STOPPED: the periodic CLOCK only runs
+//     while the show runs, so a stale clock means the show ended
+//     without this link being told.
+//   sWantAudio* / sWantPixel* — the last foreground cue / pixel command
+//     this link dispatched: the P4's expectation of the node at
+//     reconcile time. A bare STOP clears the audio expectation; a
+//     tagged STOP clears only the asset it names.
+//   sLastSnapshot — the last snapshot received, for the deferred-resume
+//     re-run (loop()) and the identical-snapshot guard.
+static ShowduinoNodeReconcile::ReconcileSession sReconcileSession;
+static ShowduinoNodeReconcile::NodeSeqEpoch sReconcileEpoch;
+static uint32_t sResumeSeqBase = 0;
+static ShowduinoNodeReconcile::ShowPhase sShowPhase =
+    ShowduinoNodeReconcile::ShowPhase::Stopped;
+static uint32_t sLastShowMs = 0;
+static uint32_t sLastClockMs = 0;
+static char sWantAudioAsset[64] = "";
+static char sWantAudioCommand[96] = "";
+static bool sWantAudioLoop = false;
+static bool sWantAudio = false;
+static char sWantPixelCommand[96] = "";
+static bool sWantPixel = false;
+static ShowduinoNodeReconcile::NodeSnapshot sLastSnapshot;
+static bool sHaveLastSnapshot = false;
+static bool sResumeDeferred = false;
+static char sReconcileSummary[192] = "";
+static uint32_t sReconcileMs = 0;
+static bool sReconcileNeedsOperator = false;
+static uint8_t sReconcileStopped = 0;
+static uint8_t sReconcileResumed = 0;
 static uint32_t sExecutionRequest = 0, sExecutionToken = 0;
 static uint32_t sExecutionQueryMs = 0;
 struct AudioReceipt { uint32_t seq = 0; uint32_t sent = 0; bool needsStart = false; };
@@ -46,6 +100,12 @@ static AudioReceipt *findReceipt(uint32_t seq) {
 static uint32_t sKeepaliveMs = 0;
 static uint32_t sPublishMs = 0;
 static uint32_t sInvMs = 0;
+// AUD-H02: inventory scan state. The old code requested
+// sSt.inventoryPage, which the node only echoes back, so it asked for
+// page 0 forever and only ever learned one file. The scan advances
+// sInvNextPage and remembers every page seen in sInvPagesSeen.
+static uint16_t sInvNextPage = 0;
+static uint64_t sInvPagesSeen = 0;
 static char sLastWire[24] = "";
 static char sLastDetail[96] = "";
 static char sLastInv[96] = "";
@@ -237,13 +297,173 @@ static void markRx() {
 
 static void route(uint32_t seq, const char *cmd) {
   char line[180];
-  snprintf(line, sizeof(line), "ROUTE:AUDIO:%lu:%s", (unsigned long)seq, cmd ? cmd : "");
+  // AUD-M06: the ROUTE line is 180 chars but the incoming command can be
+  // up to SHOWDUINO_COMMS_CMD_MAX (240). A truncated ROUTE line would
+  // reach the node as a different, shorter command. Drop it, count it
+  // and log it instead of sending a mangled line.
+  const int n = snprintf(line, sizeof(line), "ROUTE:AUDIO:%lu:%s", (unsigned long)seq, cmd ? cmd : "");
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    ++sRouteDropped;
+    SD_LOGW("AUDIO", "ROUTE dropped: command too long for 180-char line (%lu dropped)",
+            (unsigned long)sRouteDropped);
+    return;
+  }
   stageCommsSendLine(line);
+}
+
+// AUD-M08 (Round 3): reconcile helpers. The show phase as this link
+// sees it: the emergency latch wins, then the tracked phase, with the
+// stale-clock backstop (see the statics above).
+static ShowduinoNodeReconcile::ShowPhase reconcilePhase() {
+  using namespace ShowduinoNodeReconcile;
+  if (emergencyLocked) return ShowPhase::Emergency;
+  if (sShowPhase == ShowPhase::Running && sLastClockMs &&
+      (millis() - sLastClockMs) > 10000UL) {
+    return ShowPhase::Stopped;
+  }
+  return sShowPhase;
+}
+
+static void noteShowClock(const char *kind, uint32_t showMs) {
+  using namespace ShowduinoNodeReconcile;
+  sLastShowMs = showMs;
+  sLastClockMs = millis();
+  if (kind && !strcmp(kind, "PAUSE")) {
+    sShowPhase = ShowPhase::Paused;
+  } else {
+    sShowPhase = ShowPhase::Running;  // CLOCK / RESUME
+  }
+}
+
+static bool snapshotsEqual(const ShowduinoNodeReconcile::NodeSnapshot &a,
+                           const ShowduinoNodeReconcile::NodeSnapshot &b) {
+  return a.kind == b.kind && !strcmp(a.nodeId, b.nodeId) &&
+         a.lastSeq == b.lastSeq && a.showMs == b.showMs &&
+         a.emergency == b.emergency &&
+         !strcmp(a.audioState, b.audioState) &&
+         !strcmp(a.audioAsset, b.audioAsset) &&
+         a.pixelActiveSegments == b.pixelActiveSegments;
+}
+
+// AUD-M08 (Round 3): run the reconciler for a snapshot and send the
+// corrective commands in order through the normal cue paths (receipts
+// + execution session for foreground audio). `force` bypasses the
+// identical-snapshot guard; the deferred-resume re-run in loop() uses
+// it, the report path does not. ResumeOutput actions are stamped with
+// the per-epoch base + index (the reconciler's duplicate guard peeks
+// exactly those seqs) and recorded with noteResumeSent() only once on
+// the wire — a deferred resume is never recorded, so it stays
+// re-issuable.
+static void runReconcile(const ShowduinoNodeReconcile::NodeSnapshot &snap, bool force) {
+  using namespace ShowduinoNodeReconcile;
+  if (!force && sHaveLastSnapshot &&
+      (millis() - sReconcileMs) < 5000UL && snapshotsEqual(snap, sLastSnapshot)) {
+    SD_LOGD("AUDIO", "Reconnect: identical snapshot re-delivered, reconcile skipped");
+    return;
+  }
+  sLastSnapshot = snap;
+  sHaveLastSnapshot = true;
+
+  ExpectedState exp;
+  exp.kind = NodeKind::Audio;
+  // The Audio Node has no logical id; its MAC is its identity (the
+  // snapshot carries it as ID). An empty MAC means "no identity
+  // check" — the reconciler only flags a mismatch on a present,
+  // different id.
+  strncpy(exp.nodeId, sSt.mac, sizeof(exp.nodeId) - 1);
+  exp.wanted.audioWanted = sWantAudio;
+  exp.wanted.audioLoop = sWantAudioLoop;
+  strncpy(exp.wanted.audioAsset, sWantAudioAsset, sizeof(exp.wanted.audioAsset) - 1);
+  strncpy(exp.wanted.audioCommand, sWantAudioCommand, sizeof(exp.wanted.audioCommand) - 1);
+  exp.wanted.pixelWanted = sWantPixel;
+  strncpy(exp.wanted.pixelCommand, sWantPixelCommand, sizeof(exp.wanted.pixelCommand) - 1);
+
+  ReconcileOutcome out = reconcileNode(snap, exp, reconcilePhase(), sLastShowMs,
+                                       &sReconcileEpoch, sResumeSeqBase);
+  strncpy(sReconcileSummary, out.summary, sizeof(sReconcileSummary) - 1);
+  sReconcileMs = millis();
+  sReconcileNeedsOperator = out.needsOperator;
+  sReconcileStopped = out.stopped;
+  sReconcileResumed = out.resumed;
+
+  uint8_t resumeIdx = 0;
+  for (uint8_t i = 0; i < out.actionCount; ++i) {
+    const ReconcileAction &a = out.actions[i];
+    if (!a.command[0]) continue;
+    if (a.kind == ActionKind::ResumeOutput) {
+      const uint32_t seq = sResumeSeqBase + resumeIdx++;
+      if (!strncmp(a.command, "AUDIO:NODE:PLAY:", 16) ||
+          !strncmp(a.command, "AUDIO:NODE:LOOP:", 16)) {
+        // Foreground audio resume: needs the execution session wrap
+        // (and its receipt). Not ready yet -> defer; loop() re-runs
+        // this reconcile once the session is ready.
+        if (!sSt.executionReady) {
+          sResumeDeferred = true;
+          SD_LOGW("AUDIO", "Reconnect: resume %s deferred, execution session not ready",
+                  a.command);
+          continue;
+        }
+        char wrapped[96];
+        if (!ShowduinoAudioExecution::wrap(wrapped, sizeof(wrapped), sExecutionToken,
+                                           a.command)) {
+          sResumeDeferred = true;
+          continue;
+        }
+        if (!trackReceipt(seq, true)) {
+          sResumeDeferred = true;
+          continue;
+        }
+        route(seq, wrapped);
+        sReconcileEpoch.noteResumeSent(seq, a.command);
+        sSt.pending = true;
+        sSt.pendingSeq = seq;
+      } else {
+        // Audio-node pixel resume: direct route, as in handleCommand.
+        route(seq, a.command);
+        sReconcileEpoch.noteResumeSent(seq, a.command);
+        sSt.pending = true;
+        sSt.pendingSeq = seq;
+      }
+    } else {
+      // Stop / clock resync: direct route (as in the keepalive path).
+      // A STOP is always accepted unwrapped by the node; a clock line
+      // is idempotent and needs no receipt.
+      route(sSeq++, a.command);
+    }
+  }
+  if (out.actionCount) {
+    SD_LOGI("AUDIO", "Reconnect reconciled: %s", out.summary);
+  }
+  char line[240];
+  snprintf(line, sizeof(line), "NODE:RECONCILE:AUDIO:%s:%s",
+           sSt.mac[0] ? sSt.mac : "-", out.summary);
+  sendToDirector(String(line));
+  publishState();
 }
 
 void audioNodeLinkBegin() {
   sSt = AudioNodeStatus();
   clearExecution();
+  sReconnectAwaitingStatus = false;
+  sReconcileSession.reset();
+  sReconcileEpoch = ShowduinoNodeReconcile::NodeSeqEpoch{};
+  sResumeSeqBase = 0;
+  sShowPhase = ShowduinoNodeReconcile::ShowPhase::Stopped;
+  sLastShowMs = 0;
+  sLastClockMs = 0;
+  sWantAudioAsset[0] = '\0';
+  sWantAudioCommand[0] = '\0';
+  sWantAudioLoop = false;
+  sWantAudio = false;
+  sWantPixelCommand[0] = '\0';
+  sWantPixel = false;
+  sHaveLastSnapshot = false;
+  sResumeDeferred = false;
+  sReconcileSummary[0] = '\0';
+  sReconcileMs = 0;
+  sReconcileNeedsOperator = false;
+  sReconcileStopped = 0;
+  sReconcileResumed = 0;
   sLastWire[0] = '\0';
   sLastDetail[0] = '\0';
   sLastInv[0] = '\0';
@@ -266,6 +486,30 @@ void audioNodeLinkLoop() {
     sSt.soundArmed = false;
     SD_LOGW("AUDIO", "Audio Node offline");
     publishState();
+  }
+  // AUD-M08 (Round 3): snapshot wait timeout — the node never answered
+  // RECONCILE (old firmware, or the reply was lost). Fall back to the
+  // Round-2 behaviour: the keepalive STATUS poll below keeps reporting
+  // state, and the operator is told the node was NOT reconciled.
+  if (sReconcileSession.tick(millis())) {
+    SD_LOGW("AUDIO", "Reconnect: node did not answer RECONCILE (old firmware?); STATUS poll only, state NOT reconciled");
+    sendToDirector("NODE:RECONCILE:AUDIO:TIMEOUT:STATUS_ONLY");
+    sReconcileNeedsOperator = true;
+    strncpy(sReconcileSummary, "snapshot timeout: STATUS poll only, not reconciled",
+            sizeof(sReconcileSummary) - 1);
+    sReconcileMs = millis();
+  }
+  // AUD-M08 (Round 3): a resume deferred for the execution session is
+  // re-run once the session is ready — but only while the snapshot is
+  // fresh (< 10 s) and the node still reports the same state the
+  // snapshot showed, so an operator change in the meantime is never
+  // overwritten by stale data.
+  if (sResumeDeferred && sHaveLastSnapshot && sSt.online && sSt.executionReady &&
+      (millis() - sReconcileMs) < 10000UL &&
+      !strcmp(sSt.state, sLastSnapshot.audioState) &&
+      !strcmp(sSt.asset, sLastSnapshot.audioAsset)) {
+    sResumeDeferred = false;
+    runReconcile(sLastSnapshot, true);
   }
   for (auto &r : sReceipts) {
     if (r.seq && millis() - r.sent >= 2000UL) {
@@ -294,10 +538,13 @@ void audioNodeLinkLoop() {
     route(sSeq++, "AUDIO:NODE:STATUS");
     if (sSt.pixelCapable) route(sSeq++, "PIXEL:STATUS");
   }
-  if (sSt.online && (millis() - sInvMs) >= 15000UL) {
+  // AUD-H02: poll the next unscanned page every 2 s until the inventory
+  // scan is complete, then keep a slow 15 s round-robin refresh so a file
+  // added to (or deleted from) the node SD is picked up.
+  if (sSt.online && (millis() - sInvMs) >= (sSt.inventoryScanComplete ? 15000UL : 2000UL)) {
     sInvMs = millis();
     char request[48];
-    snprintf(request, sizeof(request), "AUDIO:NODE:INVENTORY:%u", (unsigned)sSt.inventoryPage);
+    snprintf(request, sizeof(request), "AUDIO:NODE:INVENTORY:%u", (unsigned)sInvNextPage);
     route(sSeq++, request);
   }
   if ((millis() - sPublishMs) >= 3000UL) {
@@ -366,12 +613,56 @@ bool audioNodeLinkHandleReport(const char *line) {
       SD_LOGI("AUDIO", "Audio Node online FW=%s MAC=%s",
               sSt.firmware[0] ? sSt.firmware : "-",
               sSt.mac[0] ? sSt.mac : "-");
+      // AUD-H02: a (re)connected node may hold a different SD; restart
+      // the inventory scan from page 0.
+      sInvNextPage = 0;
+      sInvPagesSeen = 0;
+      sSt.inventoryKnownCount = 0;
+      sSt.inventoryScanComplete = false;
+      // AUD-M08 (Round 3): full reconcile handshake. A new epoch: the
+      // pre-outage seqs are dead (never re-sent — the node's dedup
+      // table was wiped by its reboot, and a re-sent old seq could
+      // double-fire), and the resume-seq block is allocated once for
+      // this epoch. Ask for the snapshot right away instead of waiting
+      // up to 2 s for the keepalive STATUS poll; the STATUS poll stays
+      // as the fallback if the node never answers (old firmware).
+      // ANNOUNCE is periodic, so this runs only on the offline ->
+      // online transition (wasOnline), never on a routine re-announce.
+      sReconnectAwaitingStatus = true;
+      sReconcileEpoch.noteReconnect();
+      sResumeSeqBase = sSeq;
+      sSeq += 8;  // reserve the per-epoch resume block (see runReconcile)
+      sReconcileSession.begin(millis());
+      route(sSeq++, "AUDIO:NODE:RECONCILE");
+      route(sSeq++, "AUDIO:NODE:STATUS");
     }
     route(sSeq++, "AUDIO:NODE:OWN:GRANT");
     if (sInvMs == 0) {
       sInvMs = millis();
       route(sSeq++, "AUDIO:NODE:INVENTORY:0");
     }
+    publishState();
+    return true;
+  }
+
+  // AUD-M08 (Round 3): the reconcile snapshot. The node answers the
+  // RECONCILE query with its identity, last processed seq, show-clock
+  // view, emergency flag and current outputs. A snapshot that arrives
+  // without a pending query (late reply, re-send) is still reconciled:
+  // the data is fresh and the decision is the same.
+  if (!strncmp(p, "RECONCILE:SNAPSHOT:", 19)) {
+    ShowduinoNodeReconcile::NodeSnapshot snap;
+    if (!ShowduinoNodeReconcile::parseSnapshot(p, snap)) {
+      SD_LOGW("AUDIO", "Reconnect: unparseable snapshot (%s); STATUS poll + operator check",
+              snap.parseError[0] ? snap.parseError : "?");
+      sendToDirector("NODE:RECONCILE:AUDIO:SNAPSHOT_UNPARSEABLE");
+      sReconcileSession.reset();
+      sReconcileNeedsOperator = true;
+      return true;
+    }
+    sReconcileSession.onSnapshot(millis());
+    sReconnectAwaitingStatus = false;  // the snapshot supersedes the STATUS wait
+    runReconcile(snap, false);
     publishState();
     return true;
   }
@@ -399,6 +690,22 @@ bool audioNodeLinkHandleReport(const char *line) {
     }
     if (st && strcmp(prevState, sSt.state) != 0) {
       SD_LOGI("AUDIO", "State -> %s", sSt.state);
+    }
+    if (sReconnectAwaitingStatus) {
+      sReconnectAwaitingStatus = false;
+      // AUD-M08: the node's receipts were cleared when it went offline
+      // and any cues fired during the outage are gone, so playback the
+      // node reports now is one the P4 has no live record of. Flag it —
+      // the P4 cannot safely stop it on its own (it cannot tell a loop
+      // the show still wants from one whose STOP was lost; that needs
+      // the show state and a resync handshake the node protocol does
+      // not have yet). The operator sees the node's state + asset in
+      // /api/system and can stop it by hand; a per-clip STOP later in
+      // the show will stop it if one is still scheduled.
+      if (st && (!strcmp(st, "PLAYING") || !strcmp(st, "LOOPING"))) {
+        SD_LOGW("AUDIO", "Reconnect: node still %s %s with no P4 playback record; check whether the show wants this sound",
+                st, sSt.asset[0] ? sSt.asset : "(unknown asset)");
+      }
     }
     publishState();
     return true;
@@ -475,6 +782,7 @@ bool audioNodeLinkHandleReport(const char *line) {
     char *total = strtok_r(nullptr, ":", &save);
     char *list = strtok_r(nullptr, ":", &save);
     sSt.inventoryRevision++;
+    const uint16_t prevTotal = sSt.inventoryTotal;
     if (page) sSt.inventoryPage = (uint16_t)atoi(page);
     if (total) sSt.inventoryTotal = (uint16_t)atoi(total);
     for (uint8_t i = 0; i < SHOWDUINO_AUDIO_INV_PER_PAGE; i++) sSt.inventory[i][0] = '\0';
@@ -490,6 +798,52 @@ bool audioNodeLinkHandleReport(const char *line) {
         item = comma ? comma + 1 : nullptr;
       }
     }
+    // AUD-H02: accumulate this page into the known-file cache. A changed
+    // total means files were added or removed on the node SD since the
+    // scan started, so the cache restarts from this page. Entries from a
+    // re-polled page are dropped first, so a deleted file stops being
+    // "known" when its page is refreshed.
+    const uint16_t pageIdx = page ? (uint16_t)atoi(page) : 0;
+    const uint16_t newTotal = total ? (uint16_t)atoi(total) : sSt.inventoryTotal;
+    if (total && newTotal != prevTotal) {
+      sSt.inventoryKnownCount = 0;
+      sInvPagesSeen = 0;
+      sSt.inventoryScanComplete = false;
+    }
+    for (uint16_t k = 0; k < sSt.inventoryKnownCount;) {
+      if (sSt.inventoryKnownPage[k] == pageIdx) {
+        const uint16_t last = (uint16_t)(sSt.inventoryKnownCount - 1);
+        if (k != last) {
+          strncpy(sSt.inventoryKnown[k], sSt.inventoryKnown[last],
+                  SHOWDUINO_AUDIO_REL_MAX);
+          sSt.inventoryKnown[k][SHOWDUINO_AUDIO_REL_MAX] = '\0';
+          sSt.inventoryKnownPage[k] = sSt.inventoryKnownPage[last];
+        }
+        sSt.inventoryKnownCount--;
+      } else {
+        k++;
+      }
+    }
+    for (uint8_t i = 0; i < SHOWDUINO_AUDIO_INV_PER_PAGE; i++) {
+      if (!sSt.inventory[i][0]) continue;
+      bool seen = false;
+      for (uint16_t k = 0; k < sSt.inventoryKnownCount; k++) {
+        if (!strcmp(sSt.inventoryKnown[k], sSt.inventory[i])) { seen = true; break; }
+      }
+      if (!seen && sSt.inventoryKnownCount < SHOWDUINO_AUDIO_INV_MAX) {
+        strncpy(sSt.inventoryKnown[sSt.inventoryKnownCount], sSt.inventory[i],
+                SHOWDUINO_AUDIO_REL_MAX);
+        sSt.inventoryKnown[sSt.inventoryKnownCount][SHOWDUINO_AUDIO_REL_MAX] = '\0';
+        sSt.inventoryKnownPage[sSt.inventoryKnownCount] = pageIdx;
+        sSt.inventoryKnownCount++;
+      }
+    }
+    if (pageIdx < 64) sInvPagesSeen |= (1ULL << pageIdx);
+    const uint16_t pages =
+        (uint16_t)((newTotal + SHOWDUINO_AUDIO_INV_PER_PAGE - 1) / SHOWDUINO_AUDIO_INV_PER_PAGE);
+    const uint64_t want = pages == 0 ? 0 : (pages >= 64 ? ~0ULL : ((1ULL << pages) - 1));
+    sSt.inventoryScanComplete = pages == 0 || (sInvPagesSeen & want) == want;
+    sInvNextPage = pages ? (uint16_t)((pageIdx + 1) % pages) : 0;
     sSt.pending = false;
     publishExtra(true);
     return true;
@@ -705,6 +1059,18 @@ bool audioNodeLinkHandleCommand(const char *command, char *reply, size_t replyLe
     sSt.pendingSeq = seq;
     strncpy(sSt.lastLife, "PENDING", sizeof(sSt.lastLife) - 1);
     route(seq, forwarded);
+    // AUD-M08 (Round 3): remember the last theatrical pixel command for
+    // the Audio Node's GPIO22 line — the P4's pixel expectation at
+    // reconcile time. BLACKOUT / OFF clear it; config (COUNT / INIT /
+    // BRIGHTNESS / STATUS) neither records nor clears.
+    if (!strcmp(forwarded, "PIXEL:BLACKOUT") || !strcmp(forwarded, "PIXEL:OFF")) {
+      sWantPixel = false;
+      sWantPixelCommand[0] = '\0';
+    } else if (!strncmp(forwarded, "PIXEL:SEGMENT:", 14) ||
+               !strcmp(forwarded, "PIXEL:START")) {
+      sWantPixel = true;
+      snprintf(sWantPixelCommand, sizeof(sWantPixelCommand), "AUDIO:NODE:PIXEL:%s", forwarded);
+    }
     if (reply && replyLen) {
       snprintf(reply, replyLen, "AUDIO:NODE:PIXEL:PENDING:%lu", (unsigned long)seq);
     }
@@ -735,6 +1101,42 @@ bool audioNodeLinkHandleCommand(const char *command, char *reply, size_t replyLe
     route(seq, command);
     if (reply && replyLen) {
       snprintf(reply, replyLen, "AUDIO:NODE:PENDING:%lu", (unsigned long)seq);
+    }
+    return true;
+  }
+
+  // Round-2 pause/resume: show-clock commands (AUDIO:NODE:SHOW:CLOCK /
+  // PAUSE / RESUME:<showMs>) are routed directly, with no execution
+  // token and no receipt tracking — they are idempotent, and they must
+  // work even before the execution session is ready. Rejected under
+  // emergency (a pause must never mask an ESTOP) and when offline.
+  if (!strncmp(command, "AUDIO:NODE:SHOW:", 17)) {
+    if (emergencyLocked) {
+      if (reply && replyLen) strncpy(reply, "REJECTED:AUDIO:NODE:SHOW:EMERGENCY_ACTIVE", replyLen - 1);
+      return true;
+    }
+    // AUD-M08 (Round 3): the show-clock broadcasts are this link's
+    // phase + show-time source at reconcile time. Recorded even when
+    // the node is offline: the phase is the show's phase, and a node
+    // that reconnects later is reconciled against it.
+    {
+      const char *kind = command + 17;  // "CLOCK:<ms>" / "PAUSE:<ms>" / "RESUME:<ms>"
+      const char *colon = strchr(kind, ':');
+      if (colon && (size_t)(colon - kind) < 8) {
+        char kindTok[8] = "";
+        memcpy(kindTok, kind, (size_t)(colon - kind));
+        kindTok[colon - kind] = '\0';
+        noteShowClock(kindTok, (uint32_t)strtoul(colon + 1, nullptr, 10));
+      }
+    }
+    if (!sSt.online) {
+      if (reply && replyLen) strncpy(reply, "REJECTED:AUDIO:NODE:OFFLINE", replyLen - 1);
+      return true;
+    }
+    const uint32_t showSeq = sSeq++;
+    route(showSeq, command);
+    if (reply && replyLen) {
+      snprintf(reply, replyLen, "AUDIO:NODE:SHOW:PENDING:%lu", (unsigned long)showSeq);
     }
     return true;
   }
@@ -791,6 +1193,29 @@ bool audioNodeLinkHandleCommand(const char *command, char *reply, size_t replyLe
       route(seq, wrapped);
     }
   } else route(seq, command);
+  // AUD-M08 (Round 3): remember the last dispatched foreground cue —
+  // the P4's expectation of the node at reconcile time. Only cues that
+  // reach this point were actually dispatched (rejections above return
+  // first). A bare STOP clears the expectation (show stop / reset); a
+  // tagged STOP clears only the asset it names.
+  if (cmd == SHOWDUINO_AUDIO_CMD_LOOP && arg[0]) {
+    sWantAudio = true;
+    sWantAudioLoop = true;
+    strncpy(sWantAudioAsset, arg, sizeof(sWantAudioAsset) - 1);
+    snprintf(sWantAudioCommand, sizeof(sWantAudioCommand), "AUDIO:NODE:LOOP:%s", arg);
+  } else if (cmd == SHOWDUINO_AUDIO_CMD_PLAY && arg[0]) {
+    sWantAudio = true;
+    sWantAudioLoop = false;
+    strncpy(sWantAudioAsset, arg, sizeof(sWantAudioAsset) - 1);
+    snprintf(sWantAudioCommand, sizeof(sWantAudioCommand), "AUDIO:NODE:PLAY:%s", arg);
+  } else if (cmd == SHOWDUINO_AUDIO_CMD_STOP) {
+    if (!arg[0] || !strcmp(arg, sWantAudioAsset)) {
+      sWantAudio = false;
+      sWantAudioLoop = false;
+      sWantAudioAsset[0] = '\0';
+      sWantAudioCommand[0] = '\0';
+    }
+  }
   sSt.pending = true;
   sSt.pendingSeq = seq;
   strncpy(sSt.lastLife, "PENDING", sizeof(sSt.lastLife) - 1);
@@ -809,11 +1234,51 @@ void audioNodeLinkOnEmergency(bool active) {
     sSt.logicalInput[0] = '\0';
     sSt.logicalSubtype[0] = '\0';
     sSt.soundArmed = false;
+    // AUD-M08 (Round 3): an active emergency is its own phase.
+    sShowPhase = ShowduinoNodeReconcile::ShowPhase::Emergency;
+  } else {
+    // AUD-M08 (Round 3): after a clear the show is paused (a running
+    // show paused by the ESTOP) or idle — never "running". Paused is
+    // the conservative tracked phase: a reconcile in this window stops
+    // stale outputs and defers resumes instead of resuming a show the
+    // operator has not resumed yet. The next START / RESUME broadcast
+    // moves the phase on.
+    sShowPhase = ShowduinoNodeReconcile::ShowPhase::Paused;
   }
   publishState();
 }
 
+// AUD-M08 (Round 3): called from the .ino's showResetOutputs choke
+// point (SHOW:STOP, show finish, controlled stop, load/unload): the
+// show wants nothing running any more. Clears the phase and the
+// expectation so a later reconnect can never resume a stopped show.
+void audioNodeLinkOnShowStopped() {
+  sShowPhase = ShowduinoNodeReconcile::ShowPhase::Stopped;
+  sLastShowMs = 0;
+  sWantAudio = false;
+  sWantAudioLoop = false;
+  sWantAudioAsset[0] = '\0';
+  sWantAudioCommand[0] = '\0';
+  sWantPixel = false;
+  sWantPixelCommand[0] = '\0';
+  sResumeDeferred = false;
+}
+
 const AudioNodeStatus &audioNodeLinkStatus() { return sSt; }
+
+// AUD-H02: deploy-time audio validation lookup. The compiler's clip
+// file (effects/door.wav) and the node's inventory names share the same
+// relative form; a leading '/' on either side is ignored.
+bool audioNodeLinkInventoryKnown(const char *rel) {
+  if (!rel || !rel[0]) return false;
+  if (*rel == '/') rel++;
+  for (uint16_t i = 0; i < sSt.inventoryKnownCount; i++) {
+    const char *known = sSt.inventoryKnown[i];
+    if (*known == '/') known++;
+    if (!strcmp(known, rel)) return true;
+  }
+  return false;
+}
 
 void audioNodeLinkAppendJson(String &json) {
   const uint32_t age = (sSt.lastRxMs && sSt.online) ? (millis() - sSt.lastRxMs) : 0;
@@ -830,6 +1295,21 @@ void audioNodeLinkAppendJson(String &json) {
   json += sSt.executionReady ? "true" : "false";
   json += ",\n    \"executionReceiptFailures\": ";
   json += String((unsigned long)sSt.executionReceiptFailures);
+  json += ",\n    \"routeDropped\": ";
+  json += String((unsigned long)sRouteDropped);
+  // AUD-M08 (Round 3): last reconcile outcome (Director/Studio diagnostics).
+  json += ",\n    \"reconcile\": {\n";
+  json += "      \"summary\": \"";
+  json += sReconcileSummary;
+  json += "\",\n      \"needsOperator\": ";
+  json += sReconcileNeedsOperator ? "true" : "false";
+  json += ",\n      \"stopped\": ";
+  json += String((unsigned)sReconcileStopped);
+  json += ",\n      \"resumed\": ";
+  json += String((unsigned)sReconcileResumed);
+  json += ",\n      \"lastMs\": ";
+  json += String((unsigned long)sReconcileMs);
+  json += "\n    }";
   json += ",\n    \"state\": \"";
   json += sSt.state;
   json += "\",\n    \"mac\": \"";
@@ -886,6 +1366,10 @@ void audioNodeLinkAppendJson(String &json) {
   json += String((unsigned)sSt.inventoryTotal);
   json += ",\n    \"inventoryPage\": ";
   json += String((unsigned)sSt.inventoryPage);
+  json += ",\n    \"inventoryScanComplete\": ";
+  json += sSt.inventoryScanComplete ? "true" : "false";
+  json += ",\n    \"inventoryKnownCount\": ";
+  json += String((unsigned)sSt.inventoryKnownCount);
   json += ",\n    \"soundInput\": {\n";
   json += "      \"ready\": ";
   json += sSt.soundReady ? "true" : "false";
