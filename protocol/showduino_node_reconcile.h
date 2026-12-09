@@ -273,6 +273,37 @@ inline bool parseSnapshot(const char *line, NodeSnapshot &out) {
     return false;
   }
   strcpy(buf, colon + 1);
+  // MAC-based identities (Audio and C3 Lamp) contain the field delimiter.
+  // Protect the five internal colons of a complete MAC before tokenising,
+  // then copy the original identity when its ID field is encountered.
+  char macId[18] = "";
+  char *macValue = nullptr;
+  for (char *field = buf; field && *field; ) {
+    if (!strncmp(field, "ID=", 3)) {
+      char *value = field + 3;
+      if (strlen(value) >= 17 && (value[17] == ':' || value[17] == '\0')) {
+        bool mac = true;
+        for (size_t i = 0; i < 17; ++i) {
+          const char c = value[i];
+          if (i % 3 == 2) {
+            if (c != ':') mac = false;
+          } else if (!((c >= '0' && c <= '9') ||
+                       (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'))) {
+            mac = false;
+          }
+        }
+        if (mac) {
+          memcpy(macId, value, 17);
+          macId[17] = '\0';
+          macValue = value;
+          for (size_t i = 2; i < 17; i += 3) value[i] = '-';
+        }
+      }
+      break;
+    }
+    field = strchr(field, ':');
+    if (field) ++field;
+  }
   char *save = nullptr;
   bool sawId = false;
   bool sawMosfetLevels = false;
@@ -284,7 +315,12 @@ inline bool parseSnapshot(const char *line, NodeSnapshot &out) {
     const char *val = eq + 1;
     uint32_t n = 0;
     if (!strcmp(key, "ID")) {
-      detail::copyToken(out.nodeId, sizeof(out.nodeId), val, strlen(val));
+      if (sawId) {
+        strncpy(out.parseError, "DUPLICATE_ID", sizeof(out.parseError) - 1);
+        return false;
+      }
+      const char *identity = val == macValue ? macId : val;
+      detail::copyToken(out.nodeId, sizeof(out.nodeId), identity, strlen(identity));
       sawId = true;
     } else if (!strcmp(key, "LASTSEQ")) {
       if (detail::parseU32(val, n) && n != 0) {
