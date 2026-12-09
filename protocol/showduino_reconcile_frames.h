@@ -75,6 +75,58 @@ inline bool hex8(const char *s, uint32_t &v) {
   return true;
 }
 
+// Comms-only UART envelope: the MAC is supplied by the radio receive
+// callback, never by the node's command payload. This is source metadata,
+// not cryptographic authentication.
+constexpr char kSourcePrefix[] = "RS1SRC:";
+constexpr size_t kSourceHeader = 20; // prefix + 12 hex digits + colon
+constexpr size_t kSourceCapacity = kSourceHeader + SHOWDUINO_NODE_COMMAND_MAX;
+
+inline bool wrapSource(char *out, size_t cap, const uint8_t *mac,
+                       const char *frame) {
+  if (!out || !cap) return false;
+  out[0] = '\0';
+  if (!mac || !frame) return false;
+  const size_t n = strlen(frame);
+  if (n <= kHeader || n >= SHOWDUINO_NODE_COMMAND_MAX ||
+      strncmp(frame, "RS1:", 4) || !clean(frame, n) ||
+      cap <= kSourceHeader + n) return false;
+  const int len = snprintf(out, cap, "RS1SRC:%02X%02X%02X%02X%02X%02X:",
+      static_cast<unsigned>(mac[0]), static_cast<unsigned>(mac[1]),
+      static_cast<unsigned>(mac[2]), static_cast<unsigned>(mac[3]),
+      static_cast<unsigned>(mac[4]), static_cast<unsigned>(mac[5]));
+  if (len != static_cast<int>(kSourceHeader)) { out[0] = '\0'; return false; }
+  memcpy(out + kSourceHeader, frame, n + 1);
+  return true;
+}
+
+inline int hexDigit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+// Returned frame points into line; caller retains the input until consumed.
+inline const char *unwrapSource(const char *line, uint8_t mac[6]) {
+  if (!line || !mac) return nullptr;
+  const size_t n = strlen(line);
+  if (n <= kSourceHeader + kHeader || n >= kSourceCapacity ||
+      strncmp(line, kSourcePrefix, sizeof(kSourcePrefix) - 1) ||
+      line[kSourceHeader - 1] != ':' ||
+      strncmp(line + kSourceHeader, "RS1:", 4) ||
+      !clean(line, n)) return nullptr;
+  uint8_t decoded[6];
+  for (size_t i = 0; i < 6; ++i) {
+    const int hi = hexDigit(line[7 + i * 2]);
+    const int lo = hexDigit(line[8 + i * 2]);
+    if (hi < 0 || lo < 0) return nullptr;
+    decoded[i] = static_cast<uint8_t>((hi << 4) | lo);
+  }
+  memcpy(mac, decoded, sizeof(decoded));
+  return line + kSourceHeader;
+}
+
 enum class Result : uint8_t { Ignored, Rejected, Partial, Duplicate, Complete };
 
 // One instance per verified node identity. Call begin only when the P4
