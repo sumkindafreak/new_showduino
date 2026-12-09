@@ -22,7 +22,7 @@ That is the standalone uploadable production. Do not rename the extension.
 /showduino/audio/test.wav
 ```
 
-The production uses the relative name `test.wav`. The Audio Node resolves that under `/showduino/audio/`. WAV only (16-bit PCM).
+The production uses the relative name `test.wav`. The Audio Node resolves that under `/showduino/audio/`. This example uses WAV only (16-bit PCM) — that is a property of this example file, not a firmware limit: the firmware also accepts `.mp3`, though Studio production authoring requires WAV until MP3 playback is bench-verified (see DOC-01).
 
 ## Values you can edit by hand
 
@@ -56,4 +56,4 @@ Leave `loop` `false`. Do not add pixel, lamp, relay, GPIO, DMX, or emergency cli
 
 An explicit STOP is required. `SHOW:FINISHED` does not stop the Audio Node.
 
-The 30-second end cue is a `log` clip. P4 persist compile accepts it. Studio V4 RAM deploy (`/api/studio-timeline`) currently rejects non-audio/non-pixel clips, so use the persist upload path for this file.
+The 30-second end cue is a `log` clip. P4 persist compile accepts it, and Studio V4 RAM deploy (`/api/studio-timeline`) now compiles it too, along with audio, pixel, MOSFET and lamp/lighting/fx clips — so this file RAM-deploys as well as persists.

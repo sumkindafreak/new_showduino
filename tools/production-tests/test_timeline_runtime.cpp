@@ -144,9 +144,171 @@ static void testActiveFailure() {
   faultOwner = nullptr; faultLegacy = nullptr;
 }
 
+// AUD-H24: scene start replays latched state, not foreground audio or pulses.
+static char replayedCmds[16][64] = {};
+static int replayedCount = 0;
+static void recordDispatch(const char *command) {
+  if (replayedCount < 16 && command) {
+    std::strncpy(replayedCmds[replayedCount], command, sizeof(replayedCmds[0]) - 1);
+    replayedCmds[replayedCount][sizeof(replayedCmds[0]) - 1] = '\0';
+  }
+  ++replayedCount;
+}
+static bool replayedHas(const char *command) {
+  for (int i = 0; i < replayedCount && i < 16; ++i) {
+    if (std::strcmp(replayedCmds[i], command) == 0) return true;
+  }
+  return false;
+}
+static void testSceneReconstruction() {
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(reply);
+  owner.setOutputHooks(cueReady, resetOutputs);
+  owner.setDispatch(recordDispatch);
+  owner.bootToIdle();
+  audioReady = true;
+  replayedCount = 0;
+  expect(owner.handleTlBegin(false), "begin scene reconstruction timeline");
+  expect(owner.handleTlCue(0, "PIXEL:SEGMENT:0:RANGE:0:10"), "stage pixel segment");
+  expect(owner.handleTlCue(0, "PIXEL:FX:CHASE"), "stage pixel effect");
+  expect(owner.handleTlCue(0, "PIXEL:COLOR:255:0:0"), "stage pixel colour");
+  expect(owner.handleTlCue(0, "PIXEL:START"), "stage pixel start");
+  expect(owner.handleTlCue(500, "MOSFET:NODE:MOSFET-01:OUT:1:LEVEL:80"), "stage latched mosfet");
+  expect(owner.handleTlCue(1000, "AUDIO:NODE:PLAY:test.wav"), "stage foreground audio");
+  expect(owner.handleTlCue(1500, "AUDIO:NODE:VOLUME:60"), "stage audio volume");
+  expect(owner.handleTlCue(2000, "MOSFET:NODE:MOSFET-01:OUT:2:FADE:90:1000"), "stage mosfet fade");
+  expect(owner.handleTlCue(2500, "MOSFET:NODE:MOSFET-01:OUT:1:PULSE:100:500"), "stage mosfet pulse");
+  expect(owner.handleTlCue(3000, "LAMP:NODE:IGNITE"), "stage lamp ignite");
+  expect(owner.handleTlCue(3500, "INTERNAL:LOG:marker:SCENE Act Two"), "stage scene marker");
+  expect(owner.handleTlCue(4000, "INTERNAL:TEST:end"), "stage tail cue");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Scene", false), "commit scene timeline");
+  expect(owner.handleStartScene(3500, gShowduinoTestMillis, &legacy,
+                                owner.sceneFingerprint(), owner.rt.revision),
+         "scene start at marker succeeds");
+  expect(replayedCount == 8, "scene rebuild replays exactly the latched cues");
+  expect(replayedHas("PIXEL:SEGMENT:0:RANGE:0:10") && replayedHas("PIXEL:FX:CHASE") &&
+         replayedHas("PIXEL:COLOR:255:0:0") && replayedHas("PIXEL:START"),
+         "scene rebuild replays pixel segment state");
+  expect(replayedHas("MOSFET:NODE:MOSFET-01:OUT:1:LEVEL:80"),
+         "scene rebuild replays latched mosfet level");
+  expect(replayedHas("AUDIO:NODE:VOLUME:60"), "scene rebuild replays audio volume");
+  expect(replayedHas("MOSFET:NODE:MOSFET-01:OUT:2:LEVEL:90"),
+         "scene rebuild turns a fade into its target level");
+  expect(replayedHas("LAMP:NODE:IGNITE"), "scene rebuild replays lamp ignite");
+  expect(!replayedHas("AUDIO:NODE:PLAY:test.wav"),
+         "scene rebuild does not restart foreground audio");
+  expect(!replayedHas("MOSFET:NODE:MOSFET-01:OUT:1:PULSE:100:500"),
+         "scene rebuild does not replay a transient pulse");
+  expect(!replayedHas("INTERNAL:LOG:marker:SCENE Act Two"),
+         "scene rebuild does not replay the marker itself");
+  expect(owner.timeline.CurrentTime() == 3500, "scene start jumps the clock to the marker");
+  expect(owner.rt.state == SHOW_STATE_RUNNING, "scene start runs the show");
+  audioReady = true;
+}
+
+// AUD-C01: repeated mid-show node loss escalates to ESTOP.
+static int nodeLossEstopCalls = 0;
+static void countNodeLossEstop(uint32_t /* nowMs */) { ++nodeLossEstopCalls; }
+static void loadAudioTimeline(ShowRuntimeOwner &owner, ShowEngineState &legacy) {
+  expect(owner.handleTlBegin(false), "begin node-loss timeline");
+  expect(owner.handleTlCue(0, "AUDIO:NODE:PLAY:test.wav"), "stage node-loss audio");
+  expect(owner.handleTlCue(1000, "AUDIO:NODE:STOP"), "stage node-loss audio stop");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Loss", false), "commit node-loss timeline");
+}
+static void testRepeatedNodeLossEstop() {
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(reply);
+  owner.setOutputHooks(cueReady, resetOutputs);
+  owner.setNodeLossEstopHook(countNodeLossEstop);
+  owner.bootToIdle();
+  nodeLossEstopCalls = 0;
+  for (int attempt = 1; attempt <= 3; ++attempt) {
+    audioReady = true;
+    loadAudioTimeline(owner, legacy);
+    expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start node-loss show");
+    audioReady = false;
+    gShowduinoTestMillis += 250;
+    owner.service(gShowduinoTestMillis, &legacy);
+    expect(owner.rt.state == SHOW_STATE_ERROR && owner.rt.aborted,
+           "node loss aborts the show");
+    if (attempt < 3) {
+      expect(nodeLossEstopCalls == 0 && owner.nodeLossAborts() == (uint8_t)attempt,
+             "first aborts count without escalating");
+    } else {
+      expect(nodeLossEstopCalls == 1 && owner.nodeLossAborts() == 0,
+             "third consecutive node-loss abort escalates to ESTOP and resets the count");
+    }
+    owner.handleStop(gShowduinoTestMillis, &legacy);
+  }
+  // A show that runs to completion resets the streak.
+  audioReady = true;
+  loadAudioTimeline(owner, legacy);
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start show after losses");
+  audioReady = false;
+  gShowduinoTestMillis += 250;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_ERROR && owner.nodeLossAborts() == 1,
+         "one abort after a clean streak counts from zero");
+  owner.handleStop(gShowduinoTestMillis, &legacy);
+  loadTwoCueTimeline(owner, legacy, "Clean again");
+  expect(owner.handleRun(gShowduinoTestMillis, &legacy), "start completing show");
+  gShowduinoTestMillis += 2000;
+  owner.service(gShowduinoTestMillis, &legacy);
+  expect(owner.rt.state == SHOW_STATE_FINISHED && owner.nodeLossAborts() == 0,
+         "a completed show resets the node-loss streak");
+  expect(nodeLossEstopCalls == 1, "no further ESTOP escalation from a clean run");
+  audioReady = true;
+}
+
+// AUD-L01: the legacy TL:END acknowledgement certifies content, not just
+// count — two timelines with the same cue count but different commands
+// must produce different replies.
+static char lastTlEndAck[96] = {};
+static void replyCaptureAck(const char *line) {
+  std::snprintf(lastReply, sizeof(lastReply), "%s", line);
+  // handleTlEnd sends the ACK and then broadcasts state, so the ACK must
+  // be captured as it passes — lastReply ends up holding the broadcast.
+  if (std::strncmp(line, "ACK:SHOW:TL:END:", 16) == 0) {
+    std::snprintf(lastTlEndAck, sizeof(lastTlEndAck), "%s", line);
+  }
+}
+static void testLegacyEndAckFingerprints() {
+  ShowRuntimeOwner owner;
+  ShowEngineState legacy;
+  owner.begin(replyCaptureAck);
+  owner.setOutputHooks(cueReady, resetOutputs);
+  owner.bootToIdle();
+  expect(owner.handleTlBegin(false), "begin first fingerprint timeline");
+  expect(owner.handleTlCue(0, "INTERNAL:TEST:first:start"), "stage first cue");
+  expect(owner.handleTlCue(1000, "INTERNAL:TEST:second:end"), "stage second cue");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "First", true),
+         "commit first timeline with ack");
+  char firstReply[96] = {};
+  std::snprintf(firstReply, sizeof(firstReply), "%s", lastTlEndAck);
+  char expected[96] = {};
+  std::snprintf(expected, sizeof(expected), "ACK:SHOW:TL:END:2:%08x",
+                (unsigned)owner.sceneFingerprint());
+  expect(std::strcmp(firstReply, expected) == 0,
+         "TL:END ack carries the content fingerprint");
+  // Same count, different content: the fingerprint must differ.
+  expect(owner.handleTlBegin(false), "begin second fingerprint timeline");
+  expect(owner.handleTlCue(0, "INTERNAL:TEST:first:start"), "stage same first cue");
+  expect(owner.handleTlCue(1000, "INTERNAL:TEST:second:CHANGED"), "stage changed second cue");
+  expect(owner.handleTlEnd(gShowduinoTestMillis, &legacy, "Second", true),
+         "commit second timeline with ack");
+  expect(std::strncmp(lastTlEndAck, "ACK:SHOW:TL:END:2:", 18) == 0 &&
+             std::strcmp(lastTlEndAck, firstReply) != 0,
+         "same cue count, different content gives a different TL:END ack");
+}
+
 int main() {
   testReadinessAndShutdown();
   testActiveFailure();
+  testSceneReconstruction();
+  testRepeatedNodeLossEstop();
+  testLegacyEndAckFingerprints();
   gShowduinoTestMillis = 0;
   ShowRuntimeOwner owner;
   ShowEngineState legacy;

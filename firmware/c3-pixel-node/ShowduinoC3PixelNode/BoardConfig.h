@@ -23,6 +23,11 @@
  * C3 max pixels is 512 (not the P4's 1024). WS2812 bit time is ~1.25 µs × 24 × N:
  *   512 ≈ 15.4 ms, which still fits a 20 ms frame plus ESP-NOW/OLED/Wi-Fi.
  *   1024 ≈ 30.7 ms and would starve the radio/watchdog on this MCU.
+ * SUS-12: that 15.4 ms is the wire time of show() alone. The per-frame
+ * render cost sits on top of it — Fire calls random() 3x per pixel per
+ * frame (shared-pixel ShowduinoPixelEngine.cpp) — and is unmeasured at
+ * 512 px. Bench B-LGT must time a full Fire frame at the largest
+ * commissioned line before relying on the 20 ms frame gate.
  * Logical Showduino model is identical; only the hardware maximum differs.
  */
 

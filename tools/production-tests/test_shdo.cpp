@@ -468,7 +468,7 @@ int main() {
            "first-audio-test keeps production id");
     expect(std::strcmp(hello.name, "First Audio Test") == 0,
            "first-audio-test keeps production name");
-    expect(helloCount == 4, "first-audio-test compiles four runtime cues");
+    expect(helloCount == 3, "first-audio-test compiles three runtime cues");
 
     bool sawVol = false, sawPlay = false, sawStop = false, sawEnd = false;
     bool sawPixel = false, sawLamp = false, sawGpio = false, sawEmerg = false;
@@ -478,15 +478,12 @@ int main() {
       std::printf("  %lu ms -> %s\n",
                   (unsigned long)helloCues[i].timeMs, helloCues[i].command);
       if (helloCues[i].timeMs == 3000 &&
-          std::strcmp(helloCues[i].command, "AUDIO:NODE:VOLUME:80") == 0) {
+          std::strcmp(helloCues[i].command, "AUDIO:NODE:PLAY:test.wav:VOL=80") == 0) {
         sawVol = true;
-      }
-      if (helloCues[i].timeMs == 3000 &&
-          std::strcmp(helloCues[i].command, "AUDIO:NODE:PLAY:test.wav") == 0) {
         sawPlay = true;
       }
       if (helloCues[i].timeMs == 25000 &&
-          std::strcmp(helloCues[i].command, "AUDIO:NODE:STOP") == 0) {
+          std::strcmp(helloCues[i].command, "AUDIO:NODE:STOP:test.wav") == 0) {
         sawStop = true;
       }
       if (helloCues[i].timeMs == 30000 &&
@@ -499,7 +496,7 @@ int main() {
       if (std::strstr(helloCues[i].command, "EMERGENCY") != nullptr) sawEmerg = true;
       if (helloCues[i].timeMs > lastMs) lastMs = helloCues[i].timeMs;
     }
-    expect(sawVol, "first-audio-test emits VOLUME:80 at 3000 ms");
+    expect(sawVol, "first-audio-test emits atomic PLAY:test.wav:VOL=80 at 3000 ms");
     expect(sawPlay, "first-audio-test emits PLAY:test.wav at 3000 ms");
     expect(sawStop, "first-audio-test emits STOP at 25000 ms");
     expect(sawEnd, "first-audio-test ends at 30000 ms");
@@ -558,14 +555,14 @@ int main() {
       const ShdoStatus webStatus = shdoCompile(web.c_str(), web.size(), &webManifest, webCues, 64,
                                                &webCount, err, sizeof(err));
       expect(webStatus == SHDO_OK, "website Studio export compiles");
-      expect(webCount == 28, "website Studio export yields 28 cues");
+      expect(webCount == 26, "website Studio export yields 26 cues");
       bool p4Fx = false, nodeFx = false, thunder = false, scream = false;
       for (uint16_t i = 0; i < webCount; ++i) {
         const char *c = webCues[i].command;
         if (webCues[i].timeMs == 0 && std::strcmp(c, "PIXEL:SEGMENT:0:FX:LIGHTNING") == 0) p4Fx = true;
         if (webCues[i].timeMs == 500 && std::strcmp(c, "PIXEL:NODE:LED-01:SEGMENT:0:FX:FIRE") == 0) nodeFx = true;
-        if (webCues[i].timeMs == 1000 && std::strcmp(c, "AUDIO:NODE:PLAY:thunder.wav") == 0) thunder = true;
-        if (webCues[i].timeMs == 6000 && std::strcmp(c, "AUDIO:NODE:PLAY:scream.wav") == 0) scream = true;
+        if (webCues[i].timeMs == 1000 && std::strcmp(c, "AUDIO:NODE:PLAY:thunder.wav:VOL=80") == 0) thunder = true;
+        if (webCues[i].timeMs == 6000 && std::strcmp(c, "AUDIO:NODE:PLAY:scream.wav:VOL=90") == 0) scream = true;
       }
       expect(p4Fx, "website export: P4 pixel lightning at 0 ms");
       expect(nodeFx, "website export: Pixel Node fire at 500 ms");
@@ -626,6 +623,13 @@ int main() {
         if (std::strcmp(c[i].command, ("AUDIO:NODE:PLAY:" + std::string(43, 'g') + ".wav").c_str()) == 0) complete = true;
       }
       expect(fitStatus == SHDO_OK && complete, "47-character audio name compiles to the complete command");
+      // AUD-H19: the atomic PLAY:VOL form does not fit a 47-character
+      // file, so the compiler falls back to the VOLUME+PLAY pair.
+      bool longVol = false;
+      for (uint16_t i = 0; i < n; ++i) {
+        if (std::strcmp(c[i].command, "AUDIO:NODE:VOLUME:80") == 0) longVol = true;
+      }
+      expect(longVol, "47-character audio name falls back to VOLUME+PLAY");
       const std::string over = withName(48);
       expect(shdoCompile(over.c_str(), over.size(), &m, c, 16, &n, err, sizeof(err)) == SHDO_COMMAND_TOO_LONG,
              "48-character audio name is refused");
@@ -647,8 +651,11 @@ int main() {
              "action.value consumes one member in either order");
       bool explicitFile=false, volume=false;
       for(uint16_t i=0;i<n;++i){
-        explicitFile |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:PLAY:explicit.wav");
-        volume |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:VOLUME:34");
+        // AUD-H19: volume rides on the PLAY cue (atomic PLAY:VOL); a long
+        // filename falls back to a separate VOLUME cue, asserted in the
+        // 47-character boundary test below.
+        explicitFile |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:PLAY:explicit.wav:VOL=34");
+        volume |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:PLAY:explicit.wav:VOL=34");
       }
       expect(explicitFile && volume,"explicit params file and volume survive action member order");
     }
@@ -709,16 +716,169 @@ int main() {
     expect(compile(body,c,&n)==SHDO_OK,"overlapping audio and independent ambience compile");
     bool oldStop=false,newStop=false,bedStop=false;
     for(unsigned i=0;i<n;++i){
-      oldStop|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
-      newStop|=c[i].timeMs==2000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
-      bedStop|=c[i].timeMs==800&&!strcmp(c[i].command,"AMBIENCE:STOP");
+      oldStop|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:same.wav");
+      newStop|=c[i].timeMs==2000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:same.wav");
+      bedStop|=c[i].timeMs==800&&!strcmp(c[i].command,"AMBIENCE:STOP:/showduino/audio/ambience/bed.wav");
     }
     expect(!oldStop&&newStop&&bedStop,"older clip cannot stop newer same-file playback; independent ambience stops normally");
+    // AUD-H06: sequential clips on one route each get a STOP tagged with
+    // their own file (previously both STOPs were bare and identical).
+    auto seqBody = clip("a","sound","one.wav",0,1000)+","+clip("b","sound","two.wav",2000,1000);
+    expect(compile(seqBody,c,&n)==SHDO_OK,"sequential audio clips compile");
+    bool stopOne=false,stopTwo=false;
+    for(unsigned i=0;i<n;++i){
+      stopOne|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:one.wav");
+      stopTwo|=c[i].timeMs==3000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:two.wav");
+    }
+    expect(stopOne&&stopTwo,"each clip end STOP names its own file");
+    // AUD-H12: legacy audio fade/pan/rate are refused like Studio refuses
+    // them; default values (fade 0, pan 0, rate 1) still compile.
+    auto withParam = [&](const char *extra) {
+      std::string doc = clip("bad","sound","valid.wav",0,100);
+      doc.replace(doc.find("\"volume\":60"),11,std::string("\"volume\":60,")+extra);
+      return doc;
+    };
+    expect(compile(withParam("\"fadeIn\":500"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio fadeIn refused");
+    expect(compile(withParam("\"fadeOut\":500"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio fadeOut refused");
+    expect(compile(withParam("\"pan\":50"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio pan refused");
+    expect(compile(withParam("\"rate\":2"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio rate 2 refused");
+    expect(compile(withParam("\"fadeIn\":0,\"fadeOut\":0,\"pan\":0,\"rate\":1"),c,&n)==SHDO_OK,"audio defaults (fade 0, pan 0, rate 1) compile");
+    {
+      const ShdoStatus st = compile(withParam("\"fadeIn\":500"),c,&n);
+      expect(st==SHDO_UNSUPPORTED_ACTION && std::strstr(err,"fade/pan/rate")!=nullptr,
+             "fade refusal names fade/pan/rate like Studio");
+    }
     expect(compile(clip("bad","sound","wrong.ogg",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject unsupported audio extension at compile");
     expect(compile(clip("bad","sound","bad name.wav",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject invalid audio path at compile");
     auto badVolume=clip("bad","sound","valid.wav",0,100);
     badVolume.replace(badVolume.find("\"volume\":60"),11,"\"volume\":101");
     expect(compile(badVolume,c,&n)==SHDO_UNSUPPORTED_ACTION,"reject volume 101 instead of silently playing full volume");
+  }
+
+  // AUD-L02/L03/L04/L06/L08: LOW-finding regressions.
+  {
+    const char *kHead =
+        R"({"schema":"showduino-production-v2","package":{"version":2},"project":{"id":"lows","name":"Lows"},"safety":{"policy":"firmware-authoritative","productionCannotDisable":true,"emergency":{"autoResume":false,"requiresManualClear":true,"stopTimeline":true,"pixelOverride":"all-white"}},)";
+    auto doc = [&](const std::string &body) { return std::string(kHead) + body + "}"; };
+    ShdoCue lc[32]{};
+    uint16_t ln = 0;
+    auto run = [&](const std::string &d) {
+      return shdoCompile(d.c_str(), d.size(), &manifest, lc, 32, &ln, err, sizeof(err));
+    };
+    // AUD-L02: 33 devices fail with the device status, not TOO_MANY_CUES.
+    {
+      std::string devices = "\"devices\":[";
+      for (int i = 0; i < 33; ++i) {
+        if (i) devices += ",";
+        devices += "{\"id\":\"dev-" + std::to_string(i) +
+                   "\",\"type\":\"pixel\",\"binding\":{\"route\":\"pixel-node\",\"nodeId\":\"LED-01\"}}";
+      }
+      devices += "],";
+      const std::string d =
+          doc(devices + "\"clips\":[{\"id\":\"c1\",\"type\":\"test\",\"startMs\":0,\"name\":\"x\"}]");
+      expect(run(d) == SHDO_TOO_MANY_DEVICES, "33 devices refused as TOO_MANY_DEVICES");
+      expect(std::string(shdoStatusName(SHDO_TOO_MANY_DEVICES)) == "TOO_MANY_DEVICES",
+             "TOO_MANY_DEVICES names itself");
+    }
+    // AUD-L03: a pixel clip with no bound device is MISSING_DEVICE. (The
+    // fix itself — no slot allocation against device index 0 first — is
+    // not observable through the public API because a failed compile
+    // discards everything; the status is the observable contract.)
+    {
+      const std::string d = doc(
+          "\"devices\":[{\"id\":\"line\",\"type\":\"pixel\",\"binding\":{\"route\":\"pixel-node\","
+          "\"nodeId\":\"LED-01\",\"pixelCount\":10}}],"
+          "\"clips\":[{\"id\":\"c1\",\"type\":\"pixel\",\"targetDeviceId\":\"no-such-line\","
+          "\"startMs\":0,\"params\":{\"count\":2}}]");
+      expect(run(d) == SHDO_MISSING_DEVICE, "pixel clip with missing device is MISSING_DEVICE");
+    }
+    // AUD-L04: a present-but-invalid lamp node id is refused; an empty
+    // id still means broadcast, and a valid id still compiles.
+    {
+      auto lampDoc = [&](const char *nodeId) {
+        return doc(std::string("\"devices\":[{\"id\":\"lamp-1\",\"type\":\"lamp\",\"binding\":"
+                               "{\"route\":\"lamp-node\",\"nodeId\":\"") +
+                   nodeId +
+                   "\"}}],\"clips\":[{\"id\":\"c1\",\"type\":\"lamp\",\"targetDeviceId\":\"lamp-1\","
+                   "\"startMs\":0,\"params\":{\"effect\":\"IGNITE\"}}]");
+      };
+      expect(run(lampDoc("LANTERN-9")) == SHDO_UNSUPPORTED_DEVICE,
+             "invalid lamp node id refused, not broadcast");
+      expect(run(lampDoc("LAMP-01")) == SHDO_OK, "valid lamp node id compiles");
+      expect(run(lampDoc("")) == SHDO_OK && ln == 1 &&
+                 std::strstr(lc[0].command, "LAMP:NODE:IGNITE") != nullptr,
+             "empty lamp node id still broadcasts");
+    }
+    // AUD-L06: escapes decode to the real character; \uXXXX decodes to
+    // UTF-8; the manifest writer re-escapes control characters.
+    {
+      const char *kSafety =
+          "\"safety\":{\"policy\":\"firmware-authoritative\",\"productionCannotDisable\":true,"
+          "\"emergency\":{\"autoResume\":false,\"requiresManualClear\":true,\"stopTimeline\":true,"
+          "\"pixelOverride\":\"all-white\"}}";
+      std::string d = std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+                                  "\"project\":{\"id\":\"lows\",\"name\":\"Line one\\nLine two\"},") +
+                      kSafety + ",\"clips\":[{\"id\":\"c1\",\"type\":\"test\",\"startMs\":0,\"name\":\"x\"}]}";
+      expect(run(d) == SHDO_OK, "project name with \\n escape compiles");
+      expect(std::strchr(manifest.name, '\n') != nullptr,
+             "\\n escape parses to a real newline, not a space");
+      char mj[1024];
+      expect(shdoWriteManifestJson(mj, sizeof(mj), &manifest) > 0, "manifest with newline writes");
+      expect(std::strstr(mj, "Line one\\nLine two") != nullptr,
+             "manifest re-escapes the newline as \\n");
+      d = std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+                      "\"project\":{\"id\":\"lows\",\"name\":\"caf\\u00e9\"},") +
+          kSafety + ",\"clips\":[{\"id\":\"c1\",\"type\":\"test\",\"startMs\":0,\"name\":\"x\"}]}";
+      expect(run(d) == SHDO_OK, "project name with \\u00e9 escape compiles");
+      expect(std::strcmp(manifest.name, "caf\xC3\xA9") == 0, "\\u00e9 decodes to UTF-8 e-acute");
+      d = std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+                      "\"project\":{\"id\":\"lows\",\"name\":\"grinning \\uD83D\\uDE00\"},") +
+          kSafety + ",\"clips\":[{\"id\":\"c1\",\"type\":\"test\",\"startMs\":0,\"name\":\"x\"}]}";
+      expect(run(d) == SHDO_OK, "surrogate pair \\uD83D\\uDE00 compiles");
+      expect(std::strcmp(manifest.name, "grinning \xF0\x9F\x98\x80") == 0,
+             "surrogate pair decodes to UTF-8");
+      d = std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+                      "\"project\":{\"id\":\"lows\",\"name\":\"bad \\uD83D\"},") +
+          kSafety + ",\"clips\":[{\"id\":\"c1\",\"type\":\"test\",\"startMs\":0,\"name\":\"x\"}]}";
+      // A name that fails to parse is reported by the project parser as
+      // MISSING_FIELD ("invalid project.name") — the point is rejection,
+      // not which status carries it.
+      expect(run(d) == SHDO_MISSING_FIELD, "lone high surrogate rejected");
+      d = std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+                      "\"project\":{\"id\":\"lows\",\"name\":\"bad \\u00ZZ\"},") +
+          kSafety + ",\"clips\":[{\"id\":\"c1\",\"type\":\"test\",\"startMs\":0,\"name\":\"x\"}]}";
+      expect(run(d) == SHDO_MISSING_FIELD, "non-hex \\u escape rejected");
+      d = std::string("{\"schema\":\"showduino-production-v2\",\"package\":{\"version\":2},"
+                      "\"project\":{\"id\":\"lows\",\"name\":\"bad \\u0000\"},") +
+          kSafety + ",\"clips\":[{\"id\":\"c1\",\"type\":\"test\",\"startMs\":0,\"name\":\"x\"}]}";
+      expect(run(d) == SHDO_MISSING_FIELD, "\\u0000 rejected");
+    }
+    // AUD-L08: an ambience clip that sets no volume emits no VOLUME cue;
+    // one that does still emits it.
+    {
+      const std::string d = doc(
+          "\"devices\":[{\"id\":\"p4-bed\",\"type\":\"p4-ambience\",\"binding\":{\"route\":\"p4-ambience\","
+          "\"nodeId\":\"p4\"}}],"
+          "\"clips\":[{\"id\":\"bed\",\"type\":\"audio\",\"targetDeviceId\":\"p4-bed\",\"startMs\":1000,"
+          "\"durationMs\":2000,\"action\":{\"type\":\"audio\",\"params\":{\"file\":\"whales.wav\","
+          "\"loop\":true}}}]");
+      expect(run(d) == SHDO_OK, "ambience clip without volume compiles");
+      expect(ln == 2, "ambience clip without volume emits PLAY + STOP only, no VOLUME");
+      bool sawVolume = false;
+      for (uint16_t i = 0; i < ln; ++i) {
+        if (std::strstr(lc[i].command, "AMBIENCE:VOLUME:") != nullptr) sawVolume = true;
+      }
+      expect(!sawVolume, "no AMBIENCE:VOLUME cue without an authored volume");
+      const std::string d2 = doc(
+          "\"devices\":[{\"id\":\"p4-bed\",\"type\":\"p4-ambience\",\"binding\":{\"route\":\"p4-ambience\","
+          "\"nodeId\":\"p4\"}}],"
+          "\"clips\":[{\"id\":\"bed\",\"type\":\"audio\",\"targetDeviceId\":\"p4-bed\",\"startMs\":1000,"
+          "\"durationMs\":2000,\"action\":{\"type\":\"audio\",\"params\":{\"file\":\"whales.wav\","
+          "\"volume\":35,\"loop\":true}}}]");
+      expect(run(d2) == SHDO_OK && ln == 3 &&
+                 std::strstr(lc[0].command, "AMBIENCE:VOLUME:35") != nullptr,
+             "ambience clip with volume still emits its VOLUME cue");
+    }
   }
 
   return failures ? 1 : 0;

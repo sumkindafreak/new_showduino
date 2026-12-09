@@ -563,16 +563,20 @@ int pixelEnginePin() { return SHOWDUINO_PIXEL_DATA_PIN; }
 uint8_t pixelEngineActiveSegments() {
   uint8_t n = 0;
   for (uint8_t i = 0; i < SHOWDUINO_PIXEL_MAX_SEGMENTS; ++i) {
-    if (sSegments[i].configured && sSegments[i].count) n++;
+    // AUD-L14: a segment deactivated by DURATION expiry (segmentExpired
+    // clears active) is configured but not running — it must not count.
+    if (sSegments[i].configured && sSegments[i].count && sSegments[i].active) n++;
   }
   return n;
 }
 
 void pixelEnginePrintStatus() {
+  // AUD-L14: the "active" field is the active-segment count, not the
+  // total pixel count (sCount) that used to be printed here.
   Serial.printf("[PIXEL] GPIO=%d configured=%u active=%u ready=%s brightness=%u emergency=%s locate=%s\n",
                 SHOWDUINO_PIXEL_DATA_PIN,
                 (unsigned)sConfiguredCount,
-                (unsigned)sCount,
+                (unsigned)pixelEngineActiveSegments(),
                 sReady ? "YES" : "NO",
                 (unsigned)sGlobalBrightness,
                 sEmergency ? "WHITE_OVERRIDE" : "CLEAR",
@@ -739,9 +743,18 @@ bool pixelEngineHandleCommand(const char *command, char *reply, size_t replyLen)
       return true;
     }
     ShowduinoPixelSegmentState &seg = sSegments[0];
-    seg = showduinoPixelDefaultSegment();
-    seg.configured = true; seg.active = true; seg.start = 0; seg.count = sCount;
-    seg.effect = ShowduinoPixelFx::Solid; seg.primary = {r, g, b}; seg.startedMs = millis();
+    // AUD-L15: SOLID is a whole-line colour, not a whole-segment reset.
+    // Keep the segment's existing brightness/speed/intensity/randomness/
+    // secondary instead of silently resetting them to defaults; only the
+    // range (whole line), effect and colour change. A stale DURATION is
+    // cleared so the solid holds, as before, and the animation phase restarts.
+    if (!seg.configured) {
+      seg = showduinoPixelDefaultSegment();
+      seg.configured = true;
+    }
+    seg.start = 0; seg.count = sCount;
+    seg.durationMs = 0; seg.lastStepMs = 0; seg.phase = 0; seg.aux = 0;
+    seg.active = true; seg.effect = ShowduinoPixelFx::Solid; seg.primary = {r, g, b}; seg.startedMs = millis();
     setReply(reply, replyLen, "PIXEL:SOLID:OK");
     return true;
   }

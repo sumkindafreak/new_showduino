@@ -589,6 +589,6 @@
   "metadata": {
     "studioModel": "timeline-tracks-clips-logical-devices",
     "authoringSource": "showduino-finish-line-acceptance",
-    "notes": "Emergency Node is present in device metadata but deliberately has no persisted ESTOP pixel clip because runtime format v1 does not accept ESTOP cue type. Assert Emergency manually during the second pass."
+    "notes": "Emergency Node is present in device metadata but this production carries no ESTOP pixel clip; ESTOP pixel cues are accepted by the runtime (route estop-node-pixels). Assert Emergency manually during the second pass."
   }
 }

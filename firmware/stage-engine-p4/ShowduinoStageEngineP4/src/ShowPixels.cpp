@@ -18,6 +18,10 @@ static uint32_t sLastFrameMs = 0;
 static uint32_t sLastEmergencyRefreshMs = 0;
 static uint8_t sGlobalBrightness = SHOWDUINO_SHOW_PIXEL_BRIGHTNESS;
 static uint16_t sConfiguredCount = SHOWDUINO_PIXEL_DEFAULT_COUNT;
+// AUD-H24: show-clock freeze. While sShowPaused, showPixelsService() holds
+// the last frame; on resume the segment clocks shift by the paused time.
+static bool sShowPaused = false;
+static uint32_t sPausedSinceMs = 0;
 static uint16_t sCount = 0;
 static ShowduinoPixelSegmentState sSegments[SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS];
 static uint8_t *sFrame = nullptr; /* RGB triplets */
@@ -498,6 +502,7 @@ void showPixelsApplyPersisted() {
 
 void showPixelsBlackout() {
   sTestActive = false;
+  sShowPaused = false;  // AUD-H24: a blackout discards the frozen frame too.
   for (uint8_t i = 0; i < SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS; ++i) {
     sSegments[i].active = false;
     sSegments[i].effect = ShowduinoPixelFx::Off;
@@ -540,6 +545,9 @@ void showPixelsService() {
     return;
   }
 
+  // AUD-H24: paused means frozen — hold the last frame, advance nothing.
+  if (sShowPaused) return;
+
   if ((now - sLastFrameMs) < SHOWDUINO_SHOW_PIXEL_FRAME_MS) return;
   sLastFrameMs = now;
 
@@ -554,6 +562,28 @@ void showPixelsService() {
   writeFrame();
 }
 
+void showPixelsOnShowPaused(uint32_t nowMs) {
+  if (sShowPaused) return;
+  sShowPaused = true;
+  sPausedSinceMs = nowMs;
+}
+
+void showPixelsOnShowResumed(uint32_t nowMs) {
+  if (!sShowPaused) return;
+  const uint32_t pausedMs = nowMs - sPausedSinceMs;
+  sShowPaused = false;
+  if (pausedMs == 0) return;
+  // Shift every effect clock forward by the paused duration so effects
+  // resume from the frozen point instead of jumping ahead by pausedMs.
+  for (uint8_t i = 0; i < SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS; ++i) {
+    ShowduinoPixelSegmentState &seg = sSegments[i];
+    if (!seg.configured) continue;
+    seg.startedMs += pausedMs;
+    if (seg.lastStepMs != 0) seg.lastStepMs += pausedMs;
+  }
+  if (sTestActive) sTestStartedMs += pausedMs;
+}
+
 bool showPixelsReady() { return sReady; }
 bool showPixelsEmergencyOverride() { return sEmergency; }
 uint16_t showPixelsCount() { return sCount; }
@@ -561,11 +591,22 @@ uint16_t showPixelsConfiguredCount() { return sConfiguredCount; }
 uint16_t showPixelsMax() { return SHOWDUINO_SHOW_PIXEL_MAX; }
 uint8_t showPixelsGlobalBrightness() { return sGlobalBrightness; }
 
+// AUD-L14: segments deactivated by DURATION expiry (segmentExpired clears
+// active) are configured but not running, so they do not count here — the
+// same rule as pixelEngineActiveSegments() in the shared engine.
+static uint8_t showPixelsActiveSegments() {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < SHOWDUINO_SHOW_PIXEL_MAX_SEGMENTS; ++i) {
+    if (sSegments[i].configured && sSegments[i].count && sSegments[i].active) n++;
+  }
+  return n;
+}
+
 void showPixelsPrintStatus() {
   Serial.printf("[PIXEL] SHOW GPIO=%d configured=%u active=%u ready=%s brightness=%u emergency=%s\n",
                 SHOWDUINO_SHOW_PIXEL_PIN,
                 (unsigned)sConfiguredCount,
-                (unsigned)sCount,
+                (unsigned)showPixelsActiveSegments(),
                 sReady ? "YES" : "NO",
                 (unsigned)sGlobalBrightness,
                 sEmergency ? "WHITE_OVERRIDE" : "CLEAR");
@@ -725,9 +766,18 @@ bool showPixelsHandleCommand(const char *command, char *reply, size_t replyLen) 
       return true;
     }
     ShowduinoPixelSegmentState &seg = sSegments[0];
-    seg = showduinoPixelDefaultSegment();
-    seg.configured = true; seg.active = true; seg.start = 0; seg.count = sCount;
-    seg.effect = ShowduinoPixelFx::Solid; seg.primary = {r, g, b}; seg.startedMs = millis();
+    // AUD-L15: SOLID is a whole-line colour, not a whole-segment reset.
+    // Keep the segment's existing brightness/speed/intensity/randomness/
+    // secondary instead of silently resetting them to defaults; only the
+    // range (whole line), effect and colour change. A stale DURATION is
+    // cleared so the solid holds, as before, and the animation phase restarts.
+    if (!seg.configured) {
+      seg = showduinoPixelDefaultSegment();
+      seg.configured = true;
+    }
+    seg.start = 0; seg.count = sCount;
+    seg.durationMs = 0; seg.lastStepMs = 0; seg.phase = 0; seg.aux = 0;
+    seg.active = true; seg.effect = ShowduinoPixelFx::Solid; seg.primary = {r, g, b}; seg.startedMs = millis();
     setReply(reply, replyLen, "PIXEL:SOLID:OK");
     return true;
   }

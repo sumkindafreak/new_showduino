@@ -17,6 +17,15 @@
 #include "showduino_pixel_fx.h"
 #include "showduino_mosfet_node.h"
 
+// AUD-L07: the SHDO compiler is C++ (ShdoJson, lambdas, auto) and this
+// header cannot be parsed by a C compiler at all, despite the extern "C"
+// guards around the plain data types below. Fail loudly at compile time
+// for a C translation unit instead of silently returning INVALID_JSON
+// from a function that could never have run.
+#ifndef __cplusplus
+#error "showduino_shdo.h requires C++: include it from a C++ translation unit only"
+#endif
+
 /*
  * SHDO v2 authoring-document validator and P4 runtime projector.
  * Host-testable. No Arduino, SD, or UART side effects.
@@ -52,6 +61,7 @@ typedef enum ShdoStatus {
   SHDO_DMX_OUT_OF_SCOPE,
   SHDO_COMMAND_TOO_LONG,
   SHDO_TOO_MANY_CUES,
+  SHDO_TOO_MANY_DEVICES,
   SHDO_EMPTY_TIMELINE
 } ShdoStatus;
 
@@ -86,6 +96,7 @@ static inline const char *shdoStatusName(ShdoStatus status) {
     case SHDO_DMX_OUT_OF_SCOPE: return "DMX_OUT_OF_SCOPE";
     case SHDO_COMMAND_TOO_LONG: return "COMMAND_TOO_LONG";
     case SHDO_TOO_MANY_CUES: return "TOO_MANY_CUES";
+    case SHDO_TOO_MANY_DEVICES: return "TOO_MANY_DEVICES";
     case SHDO_EMPTY_TIMELINE: return "EMPTY_TIMELINE";
     default: return "INVALID_JSON";
   }
@@ -134,7 +145,53 @@ public:
       if (c == '\\') {
         if (p_ >= end_) return false;
         c = (unsigned char)*p_++;
-        if (c == 'n' || c == 'r' || c == 't') c = ' ';
+        // AUD-L06: escapes decode to the real character, not a space, so a
+        // clip name containing a newline survives parse and manifest write
+        // (shdoJsonEscape re-escapes it). \uXXXX decodes to UTF-8 instead
+        // of being rejected outright.
+        if (c == 'n') c = '\n';
+        else if (c == 'r') c = '\r';
+        else if (c == 't') c = '\t';
+        else if (c == 'b') c = '\b';
+        else if (c == 'f') c = '\f';
+        else if (c == 'u') {
+          uint32_t cp = 0;
+          if (!hex4(&cp)) return false;
+          if (cp >= 0xD800 && cp <= 0xDBFF) {
+            // High surrogate: only valid with a following low surrogate.
+            uint32_t lo = 0;
+            if ((size_t)(end_ - p_) < 6 || p_[0] != '\\' || p_[1] != 'u') return false;
+            p_ += 2;
+            if (!hex4(&lo) || lo < 0xDC00 || lo > 0xDFFF) return false;
+            cp = 0x10000u + ((cp - 0xD800u) << 10) + (lo - 0xDC00u);
+          } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+            return false;  // lone low surrogate
+          } else if (cp < 0x20 && cp != 0x08 && cp != 0x09 && cp != 0x0A &&
+                     cp != 0x0C && cp != 0x0D) {
+            return false;  // NUL and other control characters stay rejected
+          }
+          char utf8[4];
+          size_t n = 0;
+          if (cp < 0x80) {
+            utf8[n++] = (char)cp;
+          } else if (cp < 0x800) {
+            utf8[n++] = (char)(0xC0 | (cp >> 6));
+            utf8[n++] = (char)(0x80 | (cp & 0x3F));
+          } else if (cp < 0x10000) {
+            utf8[n++] = (char)(0xE0 | (cp >> 12));
+            utf8[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            utf8[n++] = (char)(0x80 | (cp & 0x3F));
+          } else {
+            utf8[n++] = (char)(0xF0 | (cp >> 18));
+            utf8[n++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            utf8[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            utf8[n++] = (char)(0x80 | (cp & 0x3F));
+          }
+          if (used + n >= outLen) return false;
+          memcpy(out + used, utf8, n);
+          used += n;
+          continue;
+        }
         else if (c != '"' && c != '\\' && c != '/') return false;
       }
       if (used + 1 >= outLen) return false;
@@ -253,6 +310,22 @@ private:
     return true;
   }
 
+  // Reads exactly four hex digits (a \uXXXX escape) into *out.
+  bool hex4(uint32_t *out) {
+    if ((size_t)(end_ - p_) < 4) return false;
+    uint32_t value = 0;
+    for (int i = 0; i < 4; ++i) {
+      char c = *p_++;
+      value <<= 4;
+      if (c >= '0' && c <= '9') value |= (uint32_t)(c - '0');
+      else if (c >= 'a' && c <= 'f') value |= (uint32_t)(c - 'a' + 10);
+      else if (c >= 'A' && c <= 'F') value |= (uint32_t)(c - 'A' + 10);
+      else return false;
+    }
+    *out = value;
+    return true;
+  }
+
   bool skipString(char *, size_t) {
     ws();
     if (p_ >= end_ || *p_++ != '"') return false;
@@ -293,10 +366,22 @@ struct ShdoParams {
   uint32_t intensity;
   uint32_t randomness;
   uint32_t volume;
+  // AUD-L08: whether the author set a volume at all. The ambience route
+  // must not emit a VOLUME cue for a clip that never asked for one —
+  // the bed keeps whatever level it already had.
+  bool haveVolume;
   uint32_t duty;
   uint32_t pulseMs;
   uint32_t fadeInMs;
   uint32_t fadeOutMs;
+  // Legacy Studio audio fields. The runtime has no fade/pan/rate engine,
+  // so shdoCompileAudio refuses any non-default value (AUD-H12) instead
+  // of silently dropping it; Studio validateShdo() errors on the same
+  // values. fadeInMs/fadeOutMs above are the separate MOSFET fields.
+  uint32_t fadeIn;
+  uint32_t fadeOut;
+  uint32_t pan;
+  uint32_t rate;
   bool reverse;
   bool loop;
   bool blackoutAtEnd;
@@ -453,6 +538,7 @@ static bool shdoParseParams(ShdoJson &r, ShdoParams *params) {
   params->length = 1;
   params->duty = 100;
   params->safeOff = true;
+  params->rate = 1;
   bool done = false;
   if (r.take('}')) return true;
   while (!done) {
@@ -505,6 +591,7 @@ static bool shdoParseParams(ShdoJson &r, ShdoParams *params) {
       if (!r.u32(&params->randomness)) return false;
     } else if (strcmp(key, "volume") == 0) {
       if (!r.u32(&params->volume)) return false;
+      params->haveVolume = true;
     } else if (strcmp(key, "duty") == 0) {
       if (!r.u32(&params->duty)) return false;
       params->haveDuty = true;
@@ -517,6 +604,20 @@ static bool shdoParseParams(ShdoJson &r, ShdoParams *params) {
       if (!r.u32(&params->fadeInMs)) return false;
     } else if (strcmp(key, "fadeOutMs") == 0) {
       if (!r.u32(&params->fadeOutMs)) return false;
+    } else if (strcmp(key, "fadeIn") == 0) {
+      // Legacy Studio audio fade (ms). Non-integer values fail the u32
+      // parse and the whole document is refused as INVALID_JSON; any
+      // non-zero integer is refused by shdoCompileAudio (AUD-H12).
+      if (!r.u32(&params->fadeIn)) return false;
+    } else if (strcmp(key, "fadeOut") == 0) {
+      if (!r.u32(&params->fadeOut)) return false;
+    } else if (strcmp(key, "pan") == 0) {
+      // Negative or fractional pan likewise fails the u32 parse.
+      if (!r.u32(&params->pan)) return false;
+    } else if (strcmp(key, "rate") == 0) {
+      // Fractional rate fails the u32 parse; integer rate != 1 is
+      // refused by shdoCompileAudio (AUD-H12).
+      if (!r.u32(&params->rate)) return false;
     } else if (strcmp(key, "reverse") == 0) {
       if (!r.boolean(&params->reverse)) return false;
     } else if (strcmp(key, "loop") == 0) {
@@ -939,6 +1040,15 @@ static bool shdoCompileMosfet(const ShdoClip &clip, const ShdoDevice *device,
 
 static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
                              bool emitEndStop, ShdoCue *cues, uint16_t *count, ShdoStatus *status) {
+  // AUD-H12: Studio validateShdo() errors on audio fade/pan/rate, and the
+  // runtime has no fade/pan/rate engine. Refuse here too so a hand-authored
+  // file that bypasses Studio cannot silently lose its fades. This applies
+  // to both the Audio Node route and the P4 ambience route.
+  if (clip.params.fadeIn != 0 || clip.params.fadeOut != 0 ||
+      clip.params.pan != 0 || clip.params.rate != 1) {
+    *status = SHDO_UNSUPPORTED_ACTION;
+    return false;
+  }
   if (clip.params.volume > 100) {
     *status = SHDO_UNSUPPORTED_ACTION;
     return false;
@@ -961,12 +1071,25 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
       *status = SHDO_UNSUPPORTED_ACTION; return false;
     }
     char volume[32];
-    snprintf(volume, sizeof(volume), "AMBIENCE:VOLUME:%lu",
-        (unsigned long)shdoClampU32(clip.params.volume, 0, 100, 100));
-    if (!shdoAddCue(cues, count, clip.startMs, "AMBIENCE", volume, status) ||
-        !shdoAddCue(cues, count, clip.startMs, "AMBIENCE", cmd, status)) return false;
-    if (emitEndStop && clip.durationMs > 0 && !shdoAddCue(cues, count,
-        clip.startMs + clip.durationMs, "AMBIENCE", "AMBIENCE:STOP", status)) return false;
+    volume[0] = '\0';
+    if (clip.params.haveVolume) {
+      snprintf(volume, sizeof(volume), "AMBIENCE:VOLUME:%lu",
+          (unsigned long)shdoClampU32(clip.params.volume, 0, 100, 100));
+      if (!shdoAddCue(cues, count, clip.startMs, "AMBIENCE", volume, status)) return false;
+    }
+    if (!shdoAddCue(cues, count, clip.startMs, "AMBIENCE", cmd, status)) return false;
+    if (emitEndStop && clip.durationMs > 0) {
+      // AUD-H06: per-clip STOP, tagged with the same asset path the PLAY
+      // used, so this clip's end cannot silence a different ambience clip.
+      char stop[SHOWDUINO_SHDO_CMD_MAX];
+      const int m = snprintf(stop, sizeof(stop), "AMBIENCE:STOP:%s%s",
+          file[0] == '/' ? "" : base, file);
+      if (m <= 0 || (size_t)m >= sizeof(stop)) {
+        *status = SHDO_COMMAND_TOO_LONG; return false;
+      }
+      if (!shdoAddCue(cues, count, clip.startMs + clip.durationMs,
+                      "AMBIENCE", stop, status)) return false;
+    }
     return true;
   }
   if (strcmp(device->route, "audio-node") != 0) {
@@ -987,14 +1110,35 @@ static bool shdoCompileAudio(const ShdoClip &clip, const ShdoDevice *device,
   }
   const uint32_t volume = shdoClampU32(clip.params.volume, 0, 100, 100);
   char cmd[SHOWDUINO_SHDO_CMD_MAX];
-  shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:VOLUME:%lu", (unsigned long)volume);
-  if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
-  shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:%s:%s",
-           clip.params.loop ? "LOOP" : "PLAY", clip.params.file);
-  if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
+  // AUD-H19: VOLUME-then-PLAY was two independent fire-and-forget sends, so
+  // a lost VOLUME meant the clip played at the previous clip's volume.
+  // Emit one atomic PLAY:<file>:VOL=<n> cue instead (same receipt, same
+  // queue slot on the node). If the atomic form would exceed the 63-char
+  // command cap, fall back to the old VOLUME+PLAY pair: both cues are
+  // receipt-tracked on the P4, and a missing receipt aborts the show
+  // rather than playing at the wrong volume.
+  char play[SHOWDUINO_SHDO_CMD_MAX];
+  const int playLen = snprintf(play, sizeof(play), "AUDIO:NODE:%s:%s:VOL=%lu",
+      clip.params.loop ? "LOOP" : "PLAY", clip.params.file, (unsigned long)volume);
+  if (playLen > 0 && (size_t)playLen < sizeof(play)) {
+    if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", play, status)) return false;
+  } else {
+    shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:VOLUME:%lu", (unsigned long)volume);
+    if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
+    shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:%s:%s",
+             clip.params.loop ? "LOOP" : "PLAY", clip.params.file);
+    if (!shdoAddCue(cues, count, clip.startMs, "AUDIO", cmd, status)) return false;
+  }
   if (emitEndStop && clip.durationMs > 0) {
+    // AUD-H06: per-clip STOP, tagged with the clip's file. The Audio Node
+    // stops only the clip it names; a bare STOP is still used for manual
+    // stops and show reset (P4.ino showResetOutputs). The tag fits exactly
+    // when the PLAY does: both prefixes are 16 chars ("AUDIO:NODE:PLAY:"
+    // vs "AUDIO:NODE:STOP:"), and the length guard above already enforces
+    // strlen(file) + 16 < SHOWDUINO_SHDO_CMD_MAX.
+    shdoFormatCommand(cmd, sizeof(cmd), "AUDIO:NODE:STOP:%s", clip.params.file);
     if (!shdoAddCue(cues, count, clip.startMs + clip.durationMs, "AUDIO",
-                    "AUDIO:NODE:STOP", status)) {
+                    cmd, status)) {
       return false;
     }
   }
@@ -1016,6 +1160,12 @@ static bool shdoCompileLamp(const ShdoClip &clip, const ShdoDevice *device,
   char prefix[40];
   if (device->nodeId[0] && showduino_lamp_id_ok(device->nodeId)) {
     if (!shdoFormatCommand(prefix, sizeof(prefix), "LAMP:NODE:%s:", device->nodeId)) { *status = SHDO_COMMAND_TOO_LONG; return false; }
+  } else if (device->nodeId[0]) {
+    // AUD-L04: a present-but-invalid lamp node id is an authoring error,
+    // not a broadcast. Refuse it — silently firing every lamp on a typo
+    // is the wrong default. An empty nodeId still means broadcast.
+    *status = SHDO_UNSUPPORTED_DEVICE;
+    return false;
   } else {
     if (!shdoFormatCommand(prefix, sizeof(prefix), "LAMP:NODE:")) { *status = SHDO_COMMAND_TOO_LONG; return false; }
   }
@@ -1068,13 +1218,30 @@ static void shdoJsonEscape(const char *in, char *out, size_t outLen) {
   size_t used = 0;
   if (!out || outLen == 0) return;
   if (!in) in = "";
-  for (const unsigned char *p = (const unsigned char *)in; *p && used + 2 < outLen; ++p) {
-    if (*p == '"' || *p == '\\') {
-      if (used + 3 >= outLen) break;
-      out[used++] = '\\';
-      out[used++] = (char)*p;
-    } else if (*p >= 0x20) {
-      out[used++] = (char)*p;
+  // AUD-L06: control characters are escaped, not dropped, so a name that
+  // round-trips through manifest/timeline JSON comes back identical.
+  for (const unsigned char *p = (const unsigned char *)in; *p && used + 1 < outLen; ++p) {
+    const unsigned char c = *p;
+    const char *esc = nullptr;
+    char uesc[8];
+    if (c == '"') esc = "\\\"";
+    else if (c == '\\') esc = "\\\\";
+    else if (c == '\n') esc = "\\n";
+    else if (c == '\r') esc = "\\r";
+    else if (c == '\t') esc = "\\t";
+    else if (c == '\b') esc = "\\b";
+    else if (c == '\f') esc = "\\f";
+    else if (c < 0x20) {
+      snprintf(uesc, sizeof(uesc), "\\u%04x", c);
+      esc = uesc;
+    }
+    if (esc) {
+      const size_t n = strlen(esc);
+      if (used + n >= outLen) break;
+      memcpy(out + used, esc, n);
+      used += n;
+    } else {
+      out[used++] = (char)c;
     }
   }
   out[used] = '\0';
@@ -1102,7 +1269,6 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
     return fail(SHDO_INVALID_JSON, "missing SHDO document");
   }
 
-#ifdef __cplusplus
   ShdoJson r(json, jsonLen);
   if (!r.take('{')) return fail(SHDO_INVALID_JSON, "SHDO is not a JSON object");
 
@@ -1308,7 +1474,7 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
       if (!r.take(']')) {
         while (true) {
           if (deviceCount >= SHOWDUINO_SHDO_MAX_DEVICES) {
-            return fail(SHDO_TOO_MANY_CUES, "too many devices");
+            return fail(SHDO_TOO_MANY_DEVICES, "too many devices");
           }
           if (!shdoParseDevice(r, &devices[deviceCount])) {
             return fail(SHDO_INVALID_JSON, "invalid device object");
@@ -1434,9 +1600,13 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
       for (; di < deviceCount; ++di) {
         if (strcmp(devices[di].id, clip.targetDeviceId) == 0) break;
       }
-      if (di >= deviceCount) di = 0;
       bool resetDuration = false;
-      const uint8_t slot = shdoAllocatePixelSlot(&pixelOutputs[di], clip, &resetDuration);
+      // AUD-L03: a missing device must fail with MISSING_DEVICE. Do not
+      // allocate the clip against device index 0 first — the slot state
+      // of the wrong output is not this clip's to consume.
+      const uint8_t slot = di < deviceCount
+          ? shdoAllocatePixelSlot(&pixelOutputs[di], clip, &resetDuration)
+          : SHOWDUINO_SHDO_PIXEL_SLOTS;
       if (!shdoCompilePixel(clip, device, slot, resetDuration, cueBuf, &compiled, &status)) {
         return fail(status, status == SHDO_MISSING_DEVICE
                                 ? "pixel clip is missing a bound show-pixel device"
@@ -1460,9 +1630,13 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
         }
       }
       if (!shdoCompileAudio(clip, device, emitEndStop, cueBuf, &compiled, &status)) {
+        const bool fadePanRate = clip.params.fadeIn != 0 || clip.params.fadeOut != 0 ||
+                                 clip.params.pan != 0 || clip.params.rate != 1;
         return fail(status, status == SHDO_MISSING_DEVICE
                                 ? "audio clip is missing a bound Audio Node"
-                                : shdoStatusName(status));
+                                : (fadePanRate
+                                       ? "audio fade/pan/rate are not supported by production playback; clear legacy audio settings"
+                                       : shdoStatusName(status)));
       }
     } else if (strcmp(type, "lamp") == 0 || strcmp(type, "lighting") == 0 ||
                strcmp(type, "fx") == 0) {
@@ -1474,9 +1648,21 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
     } else if (strcmp(type, "test") == 0 || strcmp(type, "log") == 0) {
       char cmd[SHOWDUINO_SHDO_CMD_MAX];
       const char *cueType = strcmp(type, "log") == 0 ? "LOG" : "TEST";
+      // AUD-L06: names now keep their real control characters after parsing,
+      // but a wire command is one line — flatten any control character in
+      // the token to a space so a newline in a clip name cannot split the
+      // command. The stored name itself is untouched (manifest escaping
+      // preserves it).
+      char token[SHOWDUINO_SHDO_NAME_MAX];
+      const char *rawToken = clip.params.file[0] ? clip.params.file : clip.name;
+      size_t ti = 0;
+      for (const char *s = rawToken; *s && ti + 1 < sizeof(token); ++s) {
+        const unsigned char ch = (unsigned char)*s;
+        token[ti++] = ch < 0x20 ? ' ' : (char)ch;
+      }
+      token[ti] = '\0';
       int n = snprintf(cmd, sizeof(cmd), "INTERNAL:%s:%s:%s",
-                       cueType, clip.id[0] ? clip.id : "clip",
-                       clip.params.file[0] ? clip.params.file : clip.name);
+                       cueType, clip.id[0] ? clip.id : "clip", token);
       if (n <= 0 || (size_t)n >= sizeof(cmd)) {
         return fail(SHDO_COMMAND_TOO_LONG, "TEST/LOG command exceeds 63 characters");
       }
@@ -1513,12 +1699,6 @@ static inline ShdoStatus shdoCompile(const char *json, size_t jsonLen,
     error[errorLen - 1] = '\0';
   }
   return SHDO_OK;
-#else
-  (void)cueBuf;
-  (void)cueCap;
-  (void)cueCount;
-  return fail(SHDO_INVALID_JSON, "SHDO compiler requires C++");
-#endif
 }
 
 static inline size_t shdoWriteManifestJson(char *out, size_t cap,
