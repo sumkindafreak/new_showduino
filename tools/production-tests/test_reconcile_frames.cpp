@@ -21,6 +21,23 @@ int main() {
     showduino_node_packet_init(&packet, "AUDIO", request);
     assert(showduino_node_set_command(&packet, frames[i]) == 0);
   }
+  // The Comms bridge carries radio-supplied source identity, not a claimed ID.
+  const uint8_t source[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
+  uint8_t decoded[6] = {};
+  char wrapped[kSourceCapacity] = {};
+  assert(wrapSource(wrapped, sizeof(wrapped), source, frames[0]));
+  assert(!strncmp(wrapped, "RS1SRC:AABBCCDDEEFF:", kSourceHeader));
+  const char *inner = unwrapSource(wrapped, decoded);
+  assert(inner && !strcmp(inner, frames[0]) && !memcmp(decoded, source, 6));
+  assert(strlen(wrapped) + strlen("NODE:MOSFET:") < 180);
+  assert(!wrapSource(wrapped, sizeof(wrapped), nullptr, frames[0]));
+  assert(!wrapSource(wrapped, sizeof(wrapped), source, "RS1SRC:AABBCCDDEEFF:RS1:fake"));
+  assert(!wrapSource(wrapped, 8, source, frames[0]));
+  assert(wrapSource(wrapped, sizeof(wrapped), source, frames[0]));
+  wrapped[7] = 'Z';
+  assert(!unwrapSource(wrapped, decoded));
+  assert(!unwrapSource("RS1SRC:AABBCCDDEEFF:RS1:short", decoded));
+
   Receiver r;
   assert(r.accept(frames[0], 1) == Result::Ignored);
   r.begin(request, 0);
