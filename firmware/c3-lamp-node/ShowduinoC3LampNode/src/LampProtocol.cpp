@@ -1,4 +1,5 @@
 #include "LampProtocol.h"
+#include "../../../protocol/showduino_reconcile_frames.h"
 #include "LampEngine.h"
 #include "LampNodeState.h"
 #include "EspNowLampTransport.h"
@@ -113,7 +114,7 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
   if (fromShow) lampNodeStateNoteComms();
   // AUD-M08 (Round 3): remember the last routed seq from the P4 for
   // the reconcile snapshot (LASTSEQ).
-  if (fromShow && sequence) sLastRoutedSeq = sequence;
+  if (fromShow && sequence && strcmp(command, "LAMP:RECONCILE")) sLastRoutedSeq = sequence;
 
   // Round-2 pause/resume: show-clock commands arrive as
   // LAMP:NODE:<id>:SHOW:... or LAMP:SHOW:... (P4 broadcast). They run
@@ -170,10 +171,11 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
   // The C3 lamp has no logical id, so the MAC is its identity (the P4
   // falls back to the MAC when no LAMP:ID: was ever seen).
   if (!strcmp(command, "LAMP:RECONCILE")) {
+    if (!(fromShow) || !sequence) return;
     char mac[24];
-    char line[160];
+    char line[ShowduinoReconcileFrames::kMaxSnapshot + 1];
     lampEspNowMacString(mac, sizeof(mac));
-    snprintf(line, sizeof(line),
+    const int formattedLength = snprintf(line, sizeof(line),
              "RECONCILE:SNAPSHOT:LAMP:ID=%s:LASTSEQ=%lu:SHOWMS=%lu:EM=%u:CLOCK=1:"
              "FX=%s:ACTIVE=%u",
              mac, (unsigned long)sLastRoutedSeq,
@@ -181,7 +183,9 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
              lampEngineEmergency() ? 1u : 0u,
              lampEngineActive() ? lampEngineFxToken() : "-",
              lampEngineActive() ? 1u : 0u);
-    report(line, sequence);
+    const bool sent = ShowduinoReconcileFrames::sendSnapshot(
+        line, formattedLength, sizeof(line), sequence, lampEspNowSend);
+    if (!sent) Serial.println("[LAMP] Reconcile snapshot refused or incomplete");
     return;
   }
 
