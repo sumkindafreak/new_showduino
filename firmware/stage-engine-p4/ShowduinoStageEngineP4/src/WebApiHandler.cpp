@@ -35,7 +35,7 @@ static void sendStudioTimelineCapability() {
       "  \"state\": \"ready\",\n"
       "  \"endpoint\": \"/api/studio-timeline\",\n"
       "  \"transport\": \"show-timeline-ram-v1\",\n"
-      "  \"allowedPayloadFamilies\": [\"PIXEL\", \"AUDIO:NODE\"],\n"
+      "  \"allowedPayloadFamilies\": [\"PIXEL\", \"AUDIO:NODE\", \"MOSFET:NODE\", \"ESTOP:NODE:PIXEL\", \"LAMP:NODE\", \"INTERNAL:LOG\", \"INTERNAL:TEST\", \"AMBIENCE\"],\n"
       "  \"autoStart\": false,\n"
       "  \"runtimeAuthority\": \"esp32-p4-show-engine\"\n"
       "}\n";
@@ -50,7 +50,7 @@ static void handleStudioTimelineCommand(const String &cmdIn) {
   if (!ShowduinoWebTimelineUploadPolicy::envelopeAllowed(cmd.c_str(), &payload)) {
     const char *err =
         "{\"ok\":false,\"error\":\"timeline_envelope_not_allowed\","
-        "\"note\":\"Studio timeline endpoint accepts only BEGIN/END and PIXEL/AUDIO:NODE cues\"}\n";
+        "\"note\":\"Studio timeline endpoint accepts only BEGIN/END and PIXEL/AUDIO:NODE/MOSFET:NODE/ESTOP:NODE:PIXEL/LAMP:NODE/INTERNAL:LOG/TEST/AMBIENCE cues\"}\n";
     sendWebr(403, "application/json", err, strlen(err));
     return;
   }
