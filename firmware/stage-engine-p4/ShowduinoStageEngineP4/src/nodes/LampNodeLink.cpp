@@ -9,6 +9,7 @@ void stageCommsSendLine(const char *line);
 
 static LampNodeStatus sSt;
 static uint32_t sSeq = 1;
+static uint32_t sRouteDropped = 0; // AUD-M06: ROUTE lines dropped for exceeding the 180-char line
 static uint32_t sKeepaliveMs = 0;
 static uint32_t sPublishMs = 0;
 static char sLastWire[24] = "";
@@ -17,7 +18,15 @@ static char sLastSensors[120] = "";
 
 static void route(uint32_t seq, const char *cmd) {
   char line[180];
-  snprintf(line, sizeof(line), "ROUTE:LAMP:%lu:%s", (unsigned long)seq, cmd ? cmd : "");
+  // AUD-M06: see AudioNodeLink route() — a truncated ROUTE line would
+  // reach the node as a different, shorter command. Drop, count, log.
+  const int n = snprintf(line, sizeof(line), "ROUTE:LAMP:%lu:%s", (unsigned long)seq, cmd ? cmd : "");
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    ++sRouteDropped;
+    SD_LOGW("LAMP", "ROUTE dropped: command too long for 180-char line (%lu dropped)",
+            (unsigned long)sRouteDropped);
+    return;
+  }
   stageCommsSendLine(line);
 }
 
@@ -330,6 +339,8 @@ void lampNodeLinkAppendJson(String &json) {
   json += sSt.online ? "true" : "false";
   json += ",\n    \"pending\": ";
   json += sSt.pending ? "true" : "false";
+  json += ",\n    \"routeDropped\": ";
+  json += String((unsigned long)sRouteDropped);
   json += ",\n    \"state\": \"";
   json += sSt.state;
   json += "\",\n    \"fx\": \"";

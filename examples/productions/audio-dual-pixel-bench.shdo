@@ -182,7 +182,7 @@
       "trackId": "track-estop-pixels",
       "sceneId": "scene-main",
       "cueId": "cue-estop-pixels-0",
-      "name": "Red estop-pixels",
+      "name": "Blue estop-pixels",
       "type": "pixel",
       "targetDeviceId": "estop-pixels",
       "startMs": 3200,
@@ -199,12 +199,11 @@
         "speed": 45,
         "intensity": 100,
         "randomness": 0,
-        "reverse": true,
         "blackoutAtEnd": true
       },
       "action": {
         "type": "pixel",
-        "label": "Red estop-pixels",
+        "label": "Blue estop-pixels",
         "targetDeviceId": "estop-pixels",
         "delayMs": 0,
         "durationMs": 6000,
@@ -219,7 +218,6 @@
           "speed": 45,
           "intensity": 100,
           "randomness": 0,
-          "reverse": true,
           "blackoutAtEnd": true
         }
       }
@@ -276,7 +274,7 @@
       "trackId": "track-estop-pixels",
       "sceneId": "scene-main",
       "cueId": "cue-estop-pixels-1",
-      "name": "Green estop-pixels",
+      "name": "Red estop-pixels",
       "type": "pixel",
       "targetDeviceId": "estop-pixels",
       "startMs": 10200,
@@ -293,12 +291,11 @@
         "speed": 45,
         "intensity": 100,
         "randomness": 0,
-        "reverse": true,
         "blackoutAtEnd": true
       },
       "action": {
         "type": "pixel",
-        "label": "Green estop-pixels",
+        "label": "Red estop-pixels",
         "targetDeviceId": "estop-pixels",
         "delayMs": 0,
         "durationMs": 6000,
@@ -313,7 +310,6 @@
           "speed": 45,
           "intensity": 100,
           "randomness": 0,
-          "reverse": true,
           "blackoutAtEnd": true
         }
       }
@@ -370,7 +366,7 @@
       "trackId": "track-estop-pixels",
       "sceneId": "scene-main",
       "cueId": "cue-estop-pixels-2",
-      "name": "Blue estop-pixels",
+      "name": "Green estop-pixels",
       "type": "pixel",
       "targetDeviceId": "estop-pixels",
       "startMs": 17200,
@@ -387,12 +383,11 @@
         "speed": 45,
         "intensity": 100,
         "randomness": 0,
-        "reverse": true,
         "blackoutAtEnd": true
       },
       "action": {
         "type": "pixel",
-        "label": "Blue estop-pixels",
+        "label": "Green estop-pixels",
         "targetDeviceId": "estop-pixels",
         "delayMs": 0,
         "durationMs": 6000,
@@ -407,7 +402,6 @@
           "speed": 45,
           "intensity": 100,
           "randomness": 0,
-          "reverse": true,
           "blackoutAtEnd": true
         }
       }
@@ -481,7 +475,6 @@
         "speed": 45,
         "intensity": 100,
         "randomness": 0,
-        "reverse": true,
         "blackoutAtEnd": true
       },
       "action": {
@@ -501,7 +494,6 @@
           "speed": 45,
           "intensity": 100,
           "randomness": 0,
-          "reverse": true,
           "blackoutAtEnd": true
         }
       }
@@ -669,7 +661,6 @@
         "speed": 45,
         "intensity": 100,
         "randomness": 0,
-        "reverse": true,
         "blackoutAtEnd": true
       },
       "action": {
@@ -689,7 +680,6 @@
           "speed": 45,
           "intensity": 100,
           "randomness": 0,
-          "reverse": true,
           "blackoutAtEnd": true
         }
       }
@@ -763,7 +753,6 @@
         "speed": 45,
         "intensity": 100,
         "randomness": 0,
-        "reverse": true,
         "blackoutAtEnd": true
       },
       "action": {
@@ -783,7 +772,6 @@
           "speed": 45,
           "intensity": 100,
           "randomness": 0,
-          "reverse": true,
           "blackoutAtEnd": true
         }
       }
@@ -861,7 +849,7 @@
         },
         {
           "id": "cue-estop-pixels-0",
-          "name": "Red estop-pixels",
+          "name": "Blue estop-pixels",
           "trigger": "Timeline",
           "clipIds": [
             "estop-pixels-0"
@@ -877,7 +865,7 @@
         },
         {
           "id": "cue-estop-pixels-1",
-          "name": "Green estop-pixels",
+          "name": "Red estop-pixels",
           "trigger": "Timeline",
           "clipIds": [
             "estop-pixels-1"
@@ -893,7 +881,7 @@
         },
         {
           "id": "cue-estop-pixels-2",
-          "name": "Blue estop-pixels",
+          "name": "Green estop-pixels",
           "trigger": "Timeline",
           "clipIds": [
             "estop-pixels-2"

@@ -10,6 +10,7 @@ void stageCommsSendLine(const char *line);
 
 static MosfetNodeStatus sNodes[SHOWDUINO_MOSFET_NODE_MAX_NODES];
 static uint32_t sSeq = 1;
+static uint32_t sRouteDropped = 0; // AUD-M06: ROUTE lines dropped for exceeding the 200-char line
 static uint32_t sKeepaliveMs = 0;
 static uint32_t sPublishMs = 0;
 static char sLastWire[24] = "";
@@ -17,10 +18,20 @@ static char sLastDetail[96] = "";
 
 static void routeTo(const char *id, uint32_t seq, const char *cmd) {
   char line[200];
-  snprintf(line, sizeof(line), "ROUTE:MOSFET:%s:%lu:%s",
+  // AUD-M06: see AudioNodeLink route() — a truncated ROUTE line would
+  // reach the node as a different, shorter command. Drop, count, log.
+  // (This line is 200 chars, so the prefix leaves room for a longer
+  // command than the 180-char links — the check still applies.)
+  const int n = snprintf(line, sizeof(line), "ROUTE:MOSFET:%s:%lu:%s",
            id && id[0] ? id : "MOSFET-01",
            (unsigned long)seq,
            cmd ? cmd : "");
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    ++sRouteDropped;
+    SD_LOGW("MOSFET", "ROUTE dropped: command too long for 200-char line (%lu dropped)",
+            (unsigned long)sRouteDropped);
+    return;
+  }
   stageCommsSendLine(line);
 }
 

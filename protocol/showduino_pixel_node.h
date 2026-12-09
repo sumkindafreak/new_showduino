@@ -31,6 +31,11 @@ extern "C" {
 #define SHOWDUINO_PIXEL_NAME_MAX         20
 #define SHOWDUINO_PIXEL_NODE_MAX_NODES   8
 #define SHOWDUINO_PIXEL_NODE_MAX_PIXELS  512
+// AUD-M28: the P4 show line's absolute maximum (BoardConfig.h
+// SHOWDUINO_SHOW_PIXEL_MAX is the same 1024). Used when a binding
+// declares no pixelCount: the range check falls back to the output
+// maximum instead of skipping the check entirely.
+#define SHOWDUINO_PIXEL_P4_MAX_PIXELS    1024
 #define SHOWDUINO_PIXEL_DEFAULT_SUGGEST  100
 #define SHOWDUINO_PIXEL_MAX_SEGMENTS     16
 #define SHOWDUINO_PIXEL_LOCATE_MS        4000u

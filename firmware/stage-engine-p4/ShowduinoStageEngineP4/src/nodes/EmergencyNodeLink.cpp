@@ -18,6 +18,7 @@ bool sendToDirector(const String &message);
 static EmergencyNodeStatus sNodes[SHOWDUINO_EMERGENCY_NODE_MAX_NODES];
 static ShowduinoEmergencyAuthority sAuth;
 static uint32_t sSeq = 1;
+static uint32_t sRouteDropped = 0; // AUD-M06: ROUTE lines dropped for exceeding the 180-char line
 static uint32_t sKeepaliveMs = 0;
 static uint32_t sPublishMs = 0;
 static uint32_t sDupLogMs = 0;
@@ -28,10 +29,18 @@ static char sLastSource[64] = "";
 
 static void routeTo(const char *id, uint32_t seq, const char *cmd) {
   char line[180];
-  snprintf(line, sizeof(line), "ROUTE:EMERGENCY:%s:%lu:%s",
+  // AUD-M06: see AudioNodeLink route() — a truncated ROUTE line would
+  // reach the node as a different, shorter command. Drop, count, log.
+  const int n = snprintf(line, sizeof(line), "ROUTE:EMERGENCY:%s:%lu:%s",
            id && id[0] ? id : SHOWDUINO_EMERGENCY_ID_DEFAULT,
            (unsigned long)seq,
            cmd ? cmd : "");
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    ++sRouteDropped;
+    SD_LOGW("EMERGENCY", "ROUTE dropped: command too long for 180-char line (%lu dropped)",
+            (unsigned long)sRouteDropped);
+    return;
+  }
   stageCommsSendLine(line);
 }
 

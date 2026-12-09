@@ -40,12 +40,18 @@ static void report(const char *line, uint32_t seq) {
 }
 
 void pixelProtocolFormatStatus(char *out, size_t n) {
-  snprintf(out, n, "STATUS:%s:P%u:I%u:S%u:%s",
+  // AUD-M33: the keepalive STATUS carries the persistent global
+  // brightness (B<brightness>) so the P4 — and Studio, via /api/system
+  // — can show it. Appended after the fault field so older P4 parsers
+  // that stop at five tokens keep working. The direct PIXEL:STATUS
+  // reply already carried BRIGHTNESS= (ShowduinoPixelEngine.cpp).
+  snprintf(out, n, "STATUS:%s:P%u:I%u:S%u:%s:B%u",
            pixelNodeStateName(),
            (unsigned)pixelEngineConfiguredCount(),
            pixelEngineReady() ? 1U : 0U,
            (unsigned)pixelEngineActiveSegments(),
-           pixelNodeStateFault());
+           pixelNodeStateFault(),
+           (unsigned)pixelEngineGlobalBrightness());
 }
 
 static void formatAnnounce(char *out, size_t n) {
@@ -222,6 +228,20 @@ void pixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrig
   char reply[SHOWDUINO_NODE_COMMAND_MAX];
   if (pixelEngineHandleCommand(work, reply, sizeof(reply))) {
     if (reply[0]) report(reply, sequence);
+    // AUD-C01(b): per-cue delivery receipt. A theatrical command applied
+    // from a show reports PIXEL:ACCEPTED:<seq> so the P4 can tell a
+    // delivered cue from a lost one. Only show-origin commands get one:
+    // local/web commands carry seq 0 and have no P4 receipt waiting.
+    // ERROR/REJECTED replies are not ACCEPTED - the P4 already treats
+    // PIXEL:FAILED as a delivery failure.
+    if (reply[0] && origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence &&
+        showduino_pixel_cmd_theatrical(cmd) &&
+        strncmp(reply, "PIXEL:ERROR:", 12) != 0 &&
+        strncmp(reply, "PIXEL:REJECTED:", 15) != 0) {
+      char accepted[48];
+      snprintf(accepted, sizeof(accepted), "PIXEL:ACCEPTED:%lu", (unsigned long)sequence);
+      report(accepted, sequence);
+    }
     sActiveSeq = sequence;
     return;
   }

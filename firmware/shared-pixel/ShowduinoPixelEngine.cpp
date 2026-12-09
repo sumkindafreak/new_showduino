@@ -129,14 +129,20 @@ static void renderSegment(ShowduinoPixelSegmentState &seg, uint32_t now) {
       break;
 
     case ShowduinoPixelFx::FadeIn: {
-      const uint32_t duration = seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250);
+      // AUD-M31: fade over the independent fadeMs when set, else over
+      // the cue duration, else over the speed-derived period. The fade
+      // time is no longer conflated with how long the segment stays lit.
+      const uint32_t duration = seg.fadeMs ? seg.fadeMs
+          : (seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250));
       uint8_t amount = (uint8_t)min<uint32_t>(255UL, elapsed * 255UL / max<uint32_t>(1, duration));
       fillSegment(seg, seg.primary, amount);
       break;
     }
 
     case ShowduinoPixelFx::FadeOut: {
-      const uint32_t duration = seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250);
+      // AUD-M31: see FadeIn above.
+      const uint32_t duration = seg.fadeMs ? seg.fadeMs
+          : (seg.durationMs ? seg.durationMs : periodFromSpeed(seg.speed, 5000, 250));
       uint8_t amount = (elapsed >= duration) ? 0 : (uint8_t)(255UL - elapsed * 255UL / max<uint32_t>(1, duration));
       fillSegment(seg, seg.primary, amount);
       break;
@@ -831,6 +837,21 @@ bool pixelEngineHandleCommand(const char *command, char *reply, size_t replyLen)
       if (!seg.configured) seg = showduinoPixelDefaultSegment();
       seg.configured = true; seg.durationMs = value;
       setReply(reply, replyLen, "PIXEL:SEGMENT:DURATION:OK");
+    }
+    return true;
+  }
+
+  // AUD-M31: independent fade time for FADE_IN / FADE_OUT, in ms. 0
+  // means "fade over durationMs, else over the speed-derived period"
+  // (the old behaviour), so a 2 s fade-in that then holds for 60 s is
+  // DURATION:60000 + FADE:2000.
+  if (op == "FADE" && n == 5) {
+    uint32_t value;
+    if (!parseU32(p[4], &value)) setReply(reply, replyLen, "PIXEL:ERROR:FADE");
+    else {
+      if (!seg.configured) seg = showduinoPixelDefaultSegment();
+      seg.configured = true; seg.fadeMs = value;
+      setReply(reply, replyLen, "PIXEL:SEGMENT:FADE:OK");
     }
     return true;
   }
