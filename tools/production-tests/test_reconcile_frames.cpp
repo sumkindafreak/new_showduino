@@ -5,6 +5,17 @@
 #include "../../protocol/showduino_node_packet.h"
 
 using namespace ShowduinoReconcileFrames;
+static char sentFrames[3][SHOWDUINO_NODE_COMMAND_MAX] = {};
+static unsigned sentCount = 0;
+static unsigned failAt = 4;
+static uint32_t expectedRequest = 0;
+static bool captureFrame(const char *frame, uint32_t request) {
+  assert(request == expectedRequest);
+  assert(sentCount < 3 && strlen(frame) < SHOWDUINO_NODE_COMMAND_MAX);
+  if (sentCount == failAt) return false;
+  strcpy(sentFrames[sentCount++], frame);
+  return true;
+}
 int main() {
   const char *s = "RECONCILE:SNAPSHOT:AUDIO:ID=AA:BB:CC:DD:EE:FF:LASTSEQ=4294967295:SHOWMS=4294967295:EM=0:CLOCK=1:STATE=LOOPING:ASSET=long_asset_name.wav:PIXSEG=2";
   char frames[3][SHOWDUINO_NODE_COMMAND_MAX] = {};
@@ -12,6 +23,24 @@ int main() {
   const uint32_t request = 0x12345678;
   const auto count = countParts(s);
   assert(count == 3);
+  expectedRequest = request;
+  assert(!sendSnapshot(s, static_cast<int>(strlen(s)), strlen(s), request, captureFrame));
+  assert(!sendSnapshot(s, -1, strlen(s) + 1, request, captureFrame));
+  assert(!sendSnapshot(s, static_cast<int>(strlen(s)), strlen(s) + 1, 0, captureFrame));
+  assert(!sendSnapshot(s, static_cast<int>(strlen(s)) - 1, strlen(s) + 1, request, captureFrame));
+  assert(sentCount == 0);
+  failAt = 1;
+  assert(!sendSnapshot(s, static_cast<int>(strlen(s)), strlen(s) + 1, request, captureFrame));
+  assert(sentCount == 1);
+  sentCount = 0; failAt = 4;
+  assert(sendSnapshot(s, static_cast<int>(strlen(s)), strlen(s) + 1, request, captureFrame));
+  assert(sentCount == count);
+  Receiver sentReceiver;
+  sentReceiver.begin(request, 0);
+  for (uint8_t i = 0; i < count; ++i)
+    assert(sentReceiver.accept(sentFrames[i], i + 1) ==
+           (i + 1 == count ? Result::Complete : Result::Partial));
+  assert(sentReceiver.take(output, sizeof(output)) && !strcmp(output, s));
   assert(sizeof(ShowduinoNodePacket) == 116);
   assert(!encode(frames[0], sizeof(frames[0]), s, 0, 0));
   for (uint8_t i = 0; i < count; ++i) {
