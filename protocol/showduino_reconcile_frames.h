@@ -142,7 +142,7 @@ class Receiver {
     count_ = 0; next_ = 0; used_ = 0; active_ = request != 0;
   }
   bool tick(uint32_t now) {
-    if (active_ && uint32_t(now - started_) >= kTimeoutMs) {
+    if ((active_ || ready_) && uint32_t(now - started_) >= kTimeoutMs) {
       cancel(); return true;
     }
     return false;
@@ -197,6 +197,49 @@ class Receiver {
   uint32_t request_ = 0, started_ = 0, hash_ = 0;
   size_t used_ = 0;
   char data_[kMaxSnapshot + 1] = {};
+};
+
+// One receiver per commissioned node/slot. Only a matching radio source
+// and fresh request can complete a snapshot. The caller must still cancel
+// on emergency, stop, disconnect, ownership loss or replacement of a slot.
+class BoundReceiver {
+ public:
+  bool begin(const uint8_t *expectedMac, uint32_t request, uint32_t now) {
+    cancel();
+    if (!expectedMac || !request) return false;
+    bool nonzero = false;
+    for (size_t i = 0; i < 6; ++i) nonzero |= expectedMac[i] != 0;
+    if (!nonzero || (expectedMac[0] & 1u)) return false;
+    memcpy(mac_, expectedMac, sizeof(mac_));
+    bound_ = true;
+    receiver_.begin(request, now);
+    return true;
+  }
+  void cancel() {
+    bound_ = false;
+    receiver_.cancel();
+  }
+  bool tick(uint32_t now) {
+    if (receiver_.tick(now)) { cancel(); return true; }
+    return false;
+  }
+  Result accept(const char *wrapped, uint32_t now) {
+    if (tick(now) || !bound_) return Result::Ignored;
+    uint8_t source[6];
+    const char *frame = unwrapSource(wrapped, source);
+    if (!frame) return Result::Rejected;
+    if (memcmp(source, mac_, sizeof(mac_))) return Result::Ignored;
+    return receiver_.accept(frame, now);
+  }
+  bool take(char *out, size_t cap, uint32_t now) {
+    if (tick(now) || !bound_ || !receiver_.take(out, cap)) return false;
+    cancel();
+    return true;
+  }
+ private:
+  Receiver receiver_;
+  uint8_t mac_[6] = {};
+  bool bound_ = false;
 };
 
 }  // namespace ShowduinoReconcileFrames
