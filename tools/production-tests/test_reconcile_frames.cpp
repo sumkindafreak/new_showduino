@@ -38,6 +38,37 @@ int main() {
   assert(!unwrapSource(wrapped, decoded));
   assert(!unwrapSource("RS1SRC:AABBCCDDEEFF:RS1:short", decoded));
 
+  BoundReceiver bound;
+  const uint8_t other[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01};
+  const uint8_t zero[6] = {};
+  const uint8_t broadcast[6] = {255,255,255,255,255,255};
+  assert(!bound.begin(zero, request, 0));
+  assert(!bound.begin(broadcast, request, 0));
+  assert(!bound.begin(source, 0, 0));
+  assert(bound.begin(source, request, 0));
+  assert(bound.accept(frames[0], 1) == Result::Rejected); // raw radio frame
+  assert(wrapSource(wrapped, sizeof(wrapped), other, frames[0]));
+  assert(bound.accept(wrapped, 1) == Result::Ignored);
+  for (uint8_t i = 0; i < count; ++i) {
+    assert(wrapSource(wrapped, sizeof(wrapped), source, frames[i]));
+    assert(bound.accept(wrapped, i + 2) ==
+           (i + 1 == count ? Result::Complete : Result::Partial));
+  }
+  assert(bound.take(output, sizeof(output), 5) && !strcmp(output, s));
+  assert(!bound.take(output, sizeof(output), 6));
+  assert(bound.begin(source, request, 0));
+  for (uint8_t i = 0; i < count; ++i) {
+    assert(wrapSource(wrapped, sizeof(wrapped), source, frames[i]));
+    bound.accept(wrapped, i + 1);
+  }
+  // Even a complete snapshot expires if not consumed before its deadline.
+  assert(!bound.take(output, sizeof(output), kTimeoutMs));
+  assert(bound.begin(source, request, 0));
+  assert(wrapSource(wrapped, sizeof(wrapped), source, frames[0]));
+  assert(bound.accept(wrapped, 1) == Result::Partial);
+  bound.cancel();
+  assert(bound.accept(wrapped, 2) == Result::Ignored);
+
   Receiver r;
   assert(r.accept(frames[0], 1) == Result::Ignored);
   r.begin(request, 0);
