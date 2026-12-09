@@ -1,4 +1,5 @@
 #include "LampProtocol.h"
+#include "../../../protocol/showduino_reconcile_frames.h"
 #include "LampEngine.h"
 #include "LampNodeState.h"
 #include "LampConfig.h"
@@ -188,7 +189,7 @@ void lampProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW) lampNodeStateNoteComms();
   // AUD-M08 (Round 3): remember the last routed seq from the P4 for
   // the reconcile snapshot (LASTSEQ).
-  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence) sLastRoutedSeq = sequence;
+  if (origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence && strcmp(command, "LAMP:RECONCILE")) sLastRoutedSeq = sequence;
 
   // Round-2 pause/resume: show-clock commands arrive as
   // LAMP:NODE:<id>:SHOW:... or LAMP:SHOW:... (P4 broadcast). They run
@@ -245,8 +246,9 @@ void lampProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
   // or the id check. The S3 lamp reports its configured logical id —
   // the same id it announces as LAMP:ID:, and the one the P4 expects.
   if (!strcmp(command, "LAMP:RECONCILE")) {
-    char line[160];
-    snprintf(line, sizeof(line),
+    if (!(origin == SHOWDUINO_CMD_ORIGIN_SHOW) || !sequence) return;
+    char line[ShowduinoReconcileFrames::kMaxSnapshot + 1];
+    const int formattedLength = snprintf(line, sizeof(line),
              "RECONCILE:SNAPSHOT:LAMP:ID=%s:LASTSEQ=%lu:SHOWMS=%lu:EM=%u:CLOCK=1:"
              "FX=%s:ACTIVE=%u",
              lampConfigId(), (unsigned long)sLastRoutedSeq,
@@ -254,7 +256,9 @@ void lampProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
              lampEngineEmergency() ? 1u : 0u,
              lampEngineActive() ? lampEngineFxToken() : "-",
              lampEngineActive() ? 1u : 0u);
-    report(line, sequence);
+    const bool sent = ShowduinoReconcileFrames::sendSnapshot(
+        line, formattedLength, sizeof(line), sequence, lampEspNowSend);
+    if (!sent) Serial.println("[LAMP] Reconcile snapshot refused or incomplete");
     return;
   }
 
