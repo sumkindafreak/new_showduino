@@ -232,6 +232,19 @@ void audioPixelProtocolApply(const char *command, uint32_t sequence, ShowduinoCm
   }
   if (audioPixelEngineHandleCommand(work, reply, sizeof(reply))) {
     if (reply[0]) report(reply, sequence);
+    // AUD-C01(b): per-cue delivery receipt, same wire format as the C3
+    // Pixel Node. The P4-side tracking for Audio Node pixel reports is
+    // a flagged follow-up (audioNodeLinkHandleReport only handles
+    // PIXEL:STATUS:/CAPS: today); emitting the receipt now keeps the
+    // wire format identical so that follow-up is P4-only.
+    if (reply[0] && origin == SHOWDUINO_CMD_ORIGIN_SHOW && sequence &&
+        showduino_pixel_cmd_theatrical(cmd) &&
+        strncmp(reply, "PIXEL:ERROR:", 12) != 0 &&
+        strncmp(reply, "PIXEL:REJECTED:", 15) != 0) {
+      char accepted[48];
+      snprintf(accepted, sizeof(accepted), "PIXEL:ACCEPTED:%lu", (unsigned long)sequence);
+      report(accepted, sequence);
+    }
     sActiveSeq = sequence;
     return;
   }

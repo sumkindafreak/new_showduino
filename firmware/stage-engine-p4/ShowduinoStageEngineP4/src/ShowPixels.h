@@ -16,6 +16,15 @@ using std::max;
 bool showPixelsBegin();
 void showPixelsApplyPersisted();
 void showPixelsService();
+// AUD-H24: freeze the P4-local show-pixel effects on the show clock. While
+// paused, showPixelsService() keeps the last frame on the strip and does
+// not advance any segment; on resume every segment's startedMs/lastStepMs
+// is shifted by the paused duration, so fades, pulses and chases continue
+// from the frozen point instead of jumping ahead. Remote pixel nodes run
+// on their own wall clocks and are NOT frozen by this — see ShowRuntimeOwner
+// scene reconstruction for what the P4 can and cannot do about them.
+void showPixelsOnShowPaused(uint32_t nowMs);
+void showPixelsOnShowResumed(uint32_t nowMs);
 void showPixelsOnEmergency(bool active);
 void showPixelsBlackout();
 bool showPixelsReady();
@@ -32,6 +41,8 @@ bool showPixelsHandleCommand(const char *command, char *reply, size_t replyLen);
 inline bool showPixelsBegin() { return false; }
 inline void showPixelsApplyPersisted() {}
 inline void showPixelsService() {}
+inline void showPixelsOnShowPaused(uint32_t) {}
+inline void showPixelsOnShowResumed(uint32_t) {}
 inline void showPixelsOnEmergency(bool) {}
 inline void showPixelsBlackout() {}
 inline bool showPixelsReady() { return false; }

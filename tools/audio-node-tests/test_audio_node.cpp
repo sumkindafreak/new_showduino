@@ -161,6 +161,66 @@ int main() {
                                           arg, sizeof(arg), &vol, &fade, &pri) ==
              SHOWDUINO_AUDIO_CMD_STOP, "parse stop fade");
   expect(fade == 1500, "stop fade 1500");
+  // AUD-H06: per-clip STOP carries the clip's file as its tag.
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:STOP:effects/door.wav",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_STOP, "parse tagged stop");
+  expect(strcmp(arg, "effects/door.wav") == 0, "tagged stop arg is the file");
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:STOP:",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_STOP, "empty tag is a bare stop");
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:STOP:a.wav:b.wav",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_NONE, "colon inside stop tag rejected");
+  // AUD-H19: atomic PLAY volume. One cue carries file + volume, so a lost
+  // VOLUME can no longer leave playback at the previous clip's volume.
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:PLAY:effects/door.wav:VOL=80",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_PLAY, "parse play vol");
+  expect(strcmp(arg, "effects/door.wav") == 0, "vol stripped from path");
+  expect(vol == 80, "play vol 80");
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:LOOP:ambience/room.wav:VOL=0",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_LOOP, "parse loop vol 0");
+  expect(vol == 0, "loop vol 0");
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:PLAY:effects/boom.wav:VOL=80:FADE=2000:PRI=SFX",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_PLAY, "parse play vol fade pri");
+  expect(strcmp(arg, "effects/boom.wav") == 0, "vol fade pri stripped");
+  expect(vol == 80 && fade == 2000 && pri == SHOWDUINO_AUDIO_PRI_SFX, "vol fade pri values");
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:PLAY:effects/door.wav:VOL=101",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_NONE, "play vol 101 rejected, not silently ignored");
+  expect(showduino_audio_parse_command_ex("AUDIO:NODE:PLAY:effects/door.wav:VOL=",
+                                          arg, sizeof(arg), &vol, &fade, &pri) ==
+             SHOWDUINO_AUDIO_CMD_NONE, "play vol empty rejected");
+  // AUD-H02: timeline file extraction for deploy-time validation.
+  char file[SHOWDUINO_AUDIO_REL_MAX + 1];
+  expect(showduino_audio_timeline_file("AUDIO:NODE:PLAY:effects/door.wav:VOL=80:FADE=2000",
+                                       file, sizeof(file)) != nullptr &&
+             strcmp(file, "effects/door.wav") == 0,
+         "timeline file strips VOL and FADE options");
+  expect(showduino_audio_timeline_file("AUDIO:NODE:LOOP:ambience/room.wav",
+                                       file, sizeof(file)) != nullptr &&
+             strcmp(file, "ambience/room.wav") == 0,
+         "timeline file loop");
+  expect(showduino_audio_timeline_file("AUDIO:NODE:PLAY:effects/door.wav",
+                                       file, sizeof(file)) != nullptr &&
+             strcmp(file, "effects/door.wav") == 0,
+         "timeline file plain play");
+  expect(showduino_audio_timeline_file("AUDIO:NODE:STOP:effects/door.wav",
+                                       file, sizeof(file)) == nullptr,
+         "timeline file ignores STOP cues");
+  expect(showduino_audio_timeline_file("PIXEL:SEGMENT:0:FX:FIRE",
+                                       file, sizeof(file)) == nullptr,
+         "timeline file ignores non-audio cues");
+  expect(showduino_audio_timeline_file("AUDIO:NODE:PLAY:",
+                                       file, sizeof(file)) == nullptr,
+         "timeline file rejects empty file");
+  char tiny[4];
+  expect(showduino_audio_timeline_file("AUDIO:NODE:PLAY:effects/door.wav",
+                                       tiny, sizeof(tiny)) == nullptr,
+         "timeline file rejects too-small buffer");
   expect(showduino_audio_parse_command("AUDIO:NODE:DUCK", arg, sizeof(arg), &vol) ==
              SHOWDUINO_AUDIO_CMD_DUCK, "parse duck");
   expect(showduino_audio_parse_command("AUDIO:NODE:UNDUCK", arg, sizeof(arg), &vol) ==

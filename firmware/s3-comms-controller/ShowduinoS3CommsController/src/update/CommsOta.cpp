@@ -24,6 +24,10 @@
 #define SHOWDUINO_OTA_ALLOW_FORCE 0
 #endif
 
+// February bench candidate is USB-flash only. Do not enable remote apply
+// until manifest authenticity, TLS peer verification and operator authorisation
+// are implemented and tested together. Existing boot validation remains intact.
+static constexpr bool kOtaApplyEnabled = false;
 static Preferences sTx;
 static char sState[36] = SHOWDUINO_OTA_STATE_IDLE;
 static char sError[48] = "";
@@ -219,7 +223,8 @@ void commsOtaAppendStatusJson(String &json) {
   json += "\",\n    \"previous\": \"";
   json += sFrom[0] ? sFrom : "";
   json += "\",\n    \"hardwareId\": \"" SHOWDUINO_COMMS_HARDWARE_ID "\",\n";
-  json += "    \"otaCapable\": true,\n";
+  json += "    \"otaCapable\": ";
+  json += kOtaApplyEnabled ? "true,\n" : "false,\n";
   json += "    \"bytesReceived\": ";
   json += String((unsigned long)sGot);
   json += ",\n    \"totalBytes\": ";
@@ -294,6 +299,10 @@ bool commsOtaParseApply(const String &body, ShowduinoOtaCandidate *c, String &ur
 }
 
 bool commsOtaRequestApply(const ShowduinoOtaCandidate &c, const char *url, String &err) {
+  if (!kOtaApplyEnabled) {
+    err = "OTA_DISABLED_BENCH_USB_ONLY";
+    return false; // Before requesting P4 maintenance or queuing any network job.
+  }
   if (c.confirm && protocolBridgeP4Alive() && !protocolBridgeMaintenanceObserved()) {
     (void)ensureMaintenance();
   }
@@ -336,6 +345,10 @@ bool commsOtaWantsNetJob() { return sWantJob; }
 
 void commsOtaRunNetJob() {
   sWantJob = false;
+  if (!kOtaApplyEnabled) {
+    setError("OTA_DISABLED_BENCH_USB_ONLY");
+    return;
+  }
   if (protocolBridgeEmergencyActive()) {
     setError(SHOWDUINO_UPDATE_FAULT_EMERGENCY);
     setState(SHOWDUINO_OTA_STATE_EMERGENCY);

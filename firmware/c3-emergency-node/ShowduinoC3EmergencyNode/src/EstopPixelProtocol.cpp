@@ -137,6 +137,17 @@ bool estopPixelProtocolApply(const char *command, uint32_t sequence) {
   char reply[SHOWDUINO_NODE_COMMAND_MAX];
   if (pixelEngineHandleCommand(work, reply, sizeof(reply))) {
     if (reply[0]) report(reply, sequence);
+    // AUD-C01(b): per-cue delivery receipt, same wire format as the C3
+    // Pixel Node. This path has no origin flag; every caller is the
+    // radio path, and a zero sequence means no P4 receipt is waiting.
+    if (reply[0] && sequence &&
+        showduino_pixel_cmd_theatrical(cmd) &&
+        strncmp(reply, "PIXEL:ERROR:", 12) != 0 &&
+        strncmp(reply, "PIXEL:REJECTED:", 15) != 0) {
+      char accepted[48];
+      snprintf(accepted, sizeof(accepted), "PIXEL:ACCEPTED:%lu", (unsigned long)sequence);
+      report(accepted, sequence);
+    }
     return true;
   }
 

@@ -9,7 +9,8 @@
 // Indexed RAM upload: application ACKs are only for staging, never live effects.
 // Fixed-width hex leaves room for the complete 63-byte command in a 95-byte frame.
 namespace ShowduinoTimelineTransfer {
-constexpr uint16_t MaxCues = 2048;
+// Proposed V1 limit: match the P4 SHDO parser and Studio; reject excess, never truncate.
+constexpr uint16_t MaxCues = 512;
 constexpr uint32_t IdleTimeoutMs = 10000;
 inline bool hex(const char *p, size_t n, uint32_t &value) {
   value = 0;
@@ -74,6 +75,23 @@ inline void ack(char *out, size_t cap, char kind, uint32_t session,
                 uint16_t count, uint32_t hash) {
   snprintf(out, cap, "ACK:SHOW:TL:%c:%08lx:%03x:%08lx", kind,
            (unsigned long)session, (unsigned)count, (unsigned long)hash);
+}
+
+// AUD-C01(a) / AUD-H18: classify a reply received while waiting for one
+// indexed-transfer ACK. Only an exact match proves delivery. A different
+// ACK:SHOW:TL: line is a stale reply (wrong session/count/hash - the P4
+// dedups retransmitted frames, so a late ACK from an earlier frame can
+// still arrive after its wait ended). An ERR/REJECTED line is a
+// deterministic P4 refusal: retrying the same frame would only get the
+// same refusal, so the caller must abort the frame instead.
+enum class FrameReply { Ack, Mismatch, Error, Other };
+inline FrameReply classifyFrameReply(const char *expected, const char *line) {
+  if (!expected || !line) return FrameReply::Other;
+  if (!strcmp(line, expected)) return FrameReply::Ack;
+  if (strncmp(line, "ACK:SHOW:TL:", 12) == 0) return FrameReply::Mismatch;
+  if (strncmp(line, "ERR:SHOW:TL:", 12) == 0) return FrameReply::Error;
+  if (strncmp(line, "REJECTED:SHOW:", 14) == 0) return FrameReply::Error;
+  return FrameReply::Other;
 }
 struct Session {
   uint32_t id = 0, hash = 0, touched = 0, lastTime = 0;

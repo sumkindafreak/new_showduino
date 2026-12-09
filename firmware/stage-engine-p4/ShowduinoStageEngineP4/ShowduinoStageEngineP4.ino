@@ -20,6 +20,8 @@
 */
 
 #include <Arduino.h>
+#include <Preferences.h>
+#include "../../../protocol/showduino_emergency_latch_record.h"
 #include "BoardConfig.h"
 #include "ShowEngineState.h"
 #include "ShowRuntimeOwner.h"
@@ -70,7 +72,8 @@ enum class EmergencySource : uint8_t {
   Remote = 0, /* Director command via Comms UART */
   Physical,
   LocalUsb,    /* USB Serial maintenance console — not GPIO25 */
-  Wireless     /* Emergency Node ESTOP:ASSERT — same global latch */
+  Wireless,    /* Emergency Node ESTOP:ASSERT — same global latch */
+  NodeLoss     /* AUD-C01: a required node lost repeatedly mid-show */
 };
 
 enum class CommandSource : uint8_t {
@@ -93,11 +96,16 @@ static ShowduinoTimelineTransfer::Session sIndexedTimeline;
 static uint32_t sAudioReceiptFailureSeen = 0;
 ProductionStore gProductionStore;
 static bool sProductionStoreReady = false;
+static bool sBootComplete = false;
+static bool sEmergencyApplied = false;
+static bool sLatchPersisted = false;
+static uint32_t sLatchRetryMs = 0;
+static EmergencySource sBootEmergencySource = EmergencySource::Remote;
 static uint32_t sProductionStoreRetryMs = 0;
 
 bool emergencyLocked = false;
 bool gMaintenanceMode = false;
-uint8_t gEmergencySourceId = 0; /* 0 none, 1 director/comms, 2 physical, 3 USB, 4 wireless */
+uint8_t gEmergencySourceId = 0; /* 0 none, 1 director/comms, 2 physical, 3 USB, 4 wireless, 5 repeated node loss */
 unsigned long lastHeartbeatMs = 0;
 
 String inputBuffer = "";
@@ -107,6 +115,29 @@ static String *sWebReplySink = nullptr;
 static char sUsbLine[SHOWDUINO_COMMS_CMD_MAX + 1];
 static uint16_t sUsbLen = 0;
 static bool sUsbOverflow = false;
+
+// Only an explicit, valid CLEAR record permits a clear boot.
+static uint8_t readEmergencyRecord() {
+  Preferences prefs;
+  if (!prefs.begin("sd-estop", true)) return SHOWDUINO_LATCH_UNKNOWN;
+  const uint8_t record = prefs.getUChar("state", SHOWDUINO_LATCH_UNKNOWN);
+  prefs.end();
+  return record;
+}
+
+static bool persistEmergencyRecord(bool active) {
+  Preferences prefs;
+  if (!prefs.begin("sd-estop", false)) {
+    Serial.println("[ESTOP] NVS open failed");
+    return false;
+  }
+  const uint8_t record = showduinoEmergencyRecord(active);
+  const bool written = prefs.putUChar("state", record) == sizeof(record);
+  const bool verified = written && prefs.getUChar("state", SHOWDUINO_LATCH_UNKNOWN) == record;
+  prefs.end();
+  if (!verified) Serial.println("[ESTOP] NVS write/verify failed");
+  return verified;
+}
 
 void triggerEmergency(EmergencySource source);
 void triggerEmergencyWireless();
@@ -352,7 +383,18 @@ static void sendCommandReply(const String &message) {
 }
 
 void triggerEmergency(EmergencySource source) {
-  const bool already = emergencyLocked;
+  // Capture assertions during boot; defer uninitialised subsystem calls.
+  if (!sBootComplete) {
+    if (!emergencyLocked) {
+      emergencyLocked = true;
+      sBootEmergencySource = source;
+      sLatchPersisted = persistEmergencyRecord(true);
+    }
+    emergencyInputNoteAssertion();
+    emergencyPixelsSetWhite();
+    return;
+  }
+  const bool already = sEmergencyApplied;
   const int gpioRaw =
 #if SHOWDUINO_ESTOP_GPIO >= 0
       digitalRead(SHOWDUINO_ESTOP_GPIO);
@@ -371,6 +413,10 @@ void triggerEmergency(EmergencySource source) {
   } else if (source == EmergencySource::Wireless) {
     Serial.println("[ESTOP] Wireless Emergency Node triggered");
     Serial.printf("[ESTOP] TRIGGER source=WIRELESS gpio=%d latch=%s\n",
+                  gpioRaw, already ? "ACTIVE" : "CLEAR");
+  } else if (source == EmergencySource::NodeLoss) {
+    Serial.println("[ESTOP] Repeated node loss triggered");
+    Serial.printf("[ESTOP] TRIGGER source=NODE_LOSS gpio=%d latch=%s\n",
                   gpioRaw, already ? "ACTIVE" : "CLEAR");
   } else {
     Serial.println("[ESTOP] Remote emergency triggered");
@@ -394,15 +440,19 @@ void triggerEmergency(EmergencySource source) {
   stageLogEmergency("ACTIVATE",
                     source == EmergencySource::Physical ? "source=physical" :
                     source == EmergencySource::LocalUsb ? "source=usb" :
-                    source == EmergencySource::Wireless ? "source=wireless" : "source=remote");
+                    source == EmergencySource::Wireless ? "source=wireless" :
+                    source == EmergencySource::NodeLoss ? "source=node-loss" : "source=remote");
 
   emergencyLocked = true;
+  sEmergencyApplied = true;
   if (source == EmergencySource::Physical) {
     gEmergencySourceId = 2;
   } else if (source == EmergencySource::LocalUsb) {
     gEmergencySourceId = 3;
   } else if (source == EmergencySource::Wireless) {
     gEmergencySourceId = 4;
+  } else if (source == EmergencySource::NodeLoss) {
+    gEmergencySourceId = 5; /* repeated node loss (AUD-C01) */
   } else {
     gEmergencySourceId = 1; /* director / comms */
   }
@@ -433,6 +483,9 @@ void triggerEmergency(EmergencySource source) {
   statusLedWrite(HIGH);
   pluginBusOnEmergency();
   showduinoIOOnEmergency(true);
+  // Apply safe outputs first, then persist; retry failures while latched.
+  if (!sLatchPersisted) sLatchPersisted = persistEmergencyRecord(true);
+  sLatchRetryMs = millis();
 
   sendToDirector(SHOWDUINO_LEGACY_STATUS_ELOCKED);
   sendToDirector(String(SHOWDUINO_WIRE_STATE_EMERGENCY_PREFIX) + SHOWDUINO_WIRE_EMERGENCY_ACTIVE);
@@ -470,7 +523,29 @@ static void rejectEmergencyClear(const char *code, const char *detail) {
   stageLogEmergency("CLEAR_REJECT", code);
 }
 
-static void applyEmergencyClear() {
+static bool applyEmergencyClear() {
+  if (physicalEstopAssertedNow()
+#if SHOWDUINO_ESTOP_GPIO >= 0
+      || digitalRead(SHOWDUINO_ESTOP_GPIO) == SHOWDUINO_ESTOP_ASSERTED_LEVEL
+#endif
+      ) {
+    rejectEmergencyClear("BUTTON_ACTIVE", "button asserted during clear");
+    return false;
+  }
+  if (!persistEmergencyRecord(false)) {
+    sLatchPersisted = false;
+    rejectEmergencyClear("STORAGE", "persistent clear not verified");
+    return false;
+  }
+#if SHOWDUINO_ESTOP_GPIO >= 0
+  if (digitalRead(SHOWDUINO_ESTOP_GPIO) == SHOWDUINO_ESTOP_ASSERTED_LEVEL) {
+    sLatchPersisted = persistEmergencyRecord(true);
+    rejectEmergencyClear("BUTTON_ACTIVE", "button asserted during NVS write");
+    return false;
+  }
+#endif
+  sLatchPersisted = false;
+  sEmergencyApplied = false;
   Serial.println("[ESTOP] CLEAR authorised — releasing latch");
   emergencyInputCancelClear();
   stageAudioStopEmergency();
@@ -501,6 +576,7 @@ static void applyEmergencyClear() {
   showduino_log_emergency(false);
   Serial.println("[SHOW] Returning to safe idle state");
   stageLogEmergency("CLEAR_SUCCESS", "latch released");
+  return true;
 }
 
 void clearEmergencyStop() {
@@ -592,8 +668,7 @@ static void handleEmergencyClearConfirm() {
   }
 
   Serial.println("[ESTOP] Clear confirmed");
-  applyEmergencyClear();
-  sendCommandReply(SHOWDUINO_LEGACY_EMERGENCY_CLEAR_OK);
+  if (applyEmergencyClear()) sendCommandReply(SHOWDUINO_LEGACY_EMERGENCY_CLEAR_OK);
 }
 
 static void handleEmergencyClearCancel() {
@@ -790,6 +865,51 @@ static void showResetOutputs(const char *reason) {
   Serial.printf("[SHOW] Normal output reset dispatched (%s)\n", reason);
 }
 
+// AUD-H02: deploy-time audio validation. Checks one compiled cue's Audio
+// Node PLAY/LOOP file against the node's inventory cache. Returns 1 when
+// the file is known (or the cue is not an asset start), 0 when the node
+// is offline or its scan is incomplete (nothing can be proven - the
+// caller warns instead of refusing), and -1 with the missing file in
+// missing[] when the scan is complete and the file is absent. Ambience
+// files are P4-local and are not covered here - that is a flagged
+// follow-up.
+static int audioFileKnown(const char *command, char *missing, size_t missingLen) {
+  const auto &node = audioNodeLinkStatus();
+  if (!node.online) return 0;
+  char file[SHOWDUINO_AUDIO_REL_MAX + 1];
+  if (!showduino_audio_timeline_file(command, file, sizeof(file))) return 1;
+  if (audioNodeLinkInventoryKnown(file)) return 1;
+  if (!node.inventoryScanComplete) return 0;
+  if (missing && missingLen) {
+    strncpy(missing, file, missingLen - 1);
+    missing[missingLen - 1] = '\0';
+  }
+  return -1;
+}
+
+// Scans the committed timeline (SHOW:START, SHOW:STARTAT, TL:END hooks).
+static int audioTimelineFilesKnown(char *missing, size_t missingLen) {
+  for (uint16_t i = 0; i < gRuntime.timeline.cueTotal(); ++i) {
+    const TimelineCue *cue = gRuntime.timeline.cueAt(i);
+    if (!cue) continue;
+    const int known = audioFileKnown(cue->command, missing, missingLen);
+    if (known != 1) return known;
+  }
+  return 1;
+}
+
+// Scans a staged-but-uncommitted package (PRODUCTION:LOAD hook). The
+// committed timeline still holds the previous production until
+// handleTlEnd runs, so the package's own cues must be checked.
+static int audioPackageFilesKnown(const ProductionPackage &package, char *missing,
+                                  size_t missingLen) {
+  for (uint16_t i = 0; i < package.timeline.cueCount; ++i) {
+    const int known = audioFileKnown(package.cues[i].command, missing, missingLen);
+    if (known != 1) return known;
+  }
+  return 1;
+}
+
 static void handleProductionCommand(const String &command) {
   const uint32_t now = millis();
 
@@ -882,6 +1002,26 @@ static void handleProductionCommand(const String &command) {
         break;
       }
     }
+    // AUD-H02: refuse the load when the staged timeline references an
+    // audio file the node does not have (scan complete). When the node
+    // is offline or its scan is incomplete, warn and load anyway - the
+    // SHOW:START check below is the last gate.
+    if (staged) {
+      char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+      const int audioKnown = audioPackageFilesKnown(package, missingFile, sizeof(missingFile));
+      if (audioKnown < 0) {
+        gRuntime.abortTimelineLoad();
+        gProductionStore.release(&package);
+        Serial.printf("[PRODUCTION] ERROR: audio file missing on Audio Node: %s\n", missingFile);
+        sendCommandReply(String("PRODUCTION:LOAD:ERROR:AUDIO_MISSING:") + missingFile);
+        stageAudioPlay(SystemSound::Error);
+        return;
+      }
+      if (audioKnown == 0) {
+        Serial.println("[PRODUCTION] WARNING: Audio Node inventory incomplete - audio files not verified");
+        sendCommandReply("PRODUCTION:LOAD:WARNING:AUDIO_UNVERIFIED");
+      }
+    }
     if (!staged || !gRuntime.handleTlEnd(now, &gEngine, package.manifest.name, false)) {
       gRuntime.abortTimelineLoad();
       gProductionStore.release(&package);
@@ -965,6 +1105,13 @@ static bool handleIndexedTimeline(const String &command, uint32_t now) {
         sendCommandReply("ERR:SHOW:TL:INDEXED_COMMIT"); return true;
       }
       session.finish();
+      // AUD-H02: timeline already committed - report loudly only. The
+      // SHOW:START gate below still refuses a start with a missing file.
+      char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+      if (audioTimelineFilesKnown(missingFile, sizeof(missingFile)) < 0) {
+        Serial.printf("[TIMELINE] ERROR: audio file missing on Audio Node: %s\n", missingFile);
+        sendCommandReply(String("AUDIO:VALIDATE:MISSING:") + missingFile);
+      }
       gProductionStore.unload();
       stageAudioPlay(SystemSound::Complete);
     }
@@ -1009,6 +1156,21 @@ void handleShowCommand(const String &command) {
       sendCommandReply("SHOW:START:REJECTED:NO_PRODUCTION");
       return;
     }
+    // AUD-H02: last gate - refuse to start when a referenced audio file
+    // is proven missing on the node. An incomplete scan only warns: the
+    // show can still start, and a missing execution receipt will abort
+    // it loudly instead.
+    char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+    const int audioKnown = audioTimelineFilesKnown(missingFile, sizeof(missingFile));
+    if (audioKnown < 0) {
+      Serial.printf("[SHOW] Start rejected: audio file missing on Audio Node: %s\n", missingFile);
+      sendCommandReply(String("SHOW:START:REJECTED:AUDIO_FILE_MISSING:") + missingFile);
+      return;
+    }
+    if (audioKnown == 0 && audioNodeLinkStatus().online) {
+      Serial.println("[SHOW] WARNING: Audio Node inventory incomplete - audio files not verified");
+      sendCommandReply("SHOW:START:WARNING:AUDIO_UNVERIFIED");
+    }
     if (gRuntime.handleRun(now, &gEngine)) {
       SD_LOGI("P4", "Show START");
       sendCommandReply("SHOW:START:OK");
@@ -1021,6 +1183,13 @@ void handleShowCommand(const String &command) {
     if(emergencyLocked || gMaintenanceMode || !showduinoParseSceneStart(command.c_str(),&point,&fingerprint,&revision) ||
        !gRuntime.canStartScene(point,&gEngine,fingerprint,revision)) {
       sendCommandReply("REJECTED:SHOW:SCENE_NOT_READY");return;
+    }
+    // AUD-H02: same last gate as SHOW:START - refuse when a referenced
+    // audio file is proven missing on the node.
+    char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+    if (audioTimelineFilesKnown(missingFile, sizeof(missingFile)) < 0) {
+      sendCommandReply(String("SHOW:START:REJECTED:AUDIO_FILE_MISSING:") + missingFile);
+      return;
     }
     gRuntime.handleStartScene(point,now,&gEngine,fingerprint,revision);return;
   }
@@ -1042,6 +1211,11 @@ void handleShowCommand(const String &command) {
       return;
     }
     if (gRuntime.handlePause(now, &gEngine)) {
+      // AUD-H24: freeze P4-local effects on the show clock. Remote node
+      // effects keep running on their own wall clocks (no node pause
+      // protocol exists yet) — see ShowRuntimeOwner.h.
+      showPixelsOnShowPaused(now);
+      showduinoIOPause(now);
       SD_LOGI("P4", "Show PAUSE");
       sendCommandReply("SHOW:PAUSE:OK");
     }
@@ -1054,6 +1228,8 @@ void handleShowCommand(const String &command) {
       return;
     }
     if (gRuntime.handleResume(now, &gEngine)) {
+      showPixelsOnShowResumed(now);
+      showduinoIOResume(now);
       SD_LOGI("P4", "Show RESUME");
       sendCommandReply("SHOW:RESUME:OK");
     }
@@ -1103,6 +1279,12 @@ void handleShowCommand(const String &command) {
       gProductionStore.unload();
       /* Timeline load has fully finished. */
       stageAudioPlay(SystemSound::Complete);
+      // AUD-H02: legacy timeline already committed - report loudly only.
+      char missingFile[SHOWDUINO_AUDIO_REL_MAX + 1] = "";
+      if (audioTimelineFilesKnown(missingFile, sizeof(missingFile)) < 0) {
+        Serial.printf("[TIMELINE] ERROR: audio file missing on Audio Node: %s\n", missingFile);
+        sendCommandReply(String("AUDIO:VALIDATE:MISSING:") + missingFile);
+      }
     } else {
       stageAudioPlay(SystemSound::Error);
     }
@@ -1581,6 +1763,17 @@ static void dispatchCommand(const String &command) {
 void handleCommand(String command, CommandSource source) {
   command.trim();
   if (command.length() == 0) return;
+  if (!sBootComplete) {
+    // Reject show/test/clear commands while hardware is initialising.
+    if (command == "EMERGENCY:STOP" || command == "ESTOP" || command == "E-STOP" ||
+        command == "PANIC" || command == "EMERGENCY:PANIC")
+      triggerEmergency(source == CommandSource::LocalUsb ? EmergencySource::LocalUsb : EmergencySource::Remote);
+    else if (source == CommandSource::Comms && command.startsWith("NODE:EMERGENCY:") &&
+             (command.indexOf("ASSERT:") >= 0))
+      triggerEmergency(EmergencySource::Wireless);
+    else Serial.println("[BOOT] Command rejected until hardware initialisation completes");
+    return;
+  }
 
   const CommandSource prevSource = sCmdSource;
   const ShowRuntimeSendFn prevSend = gRuntime.sendFn;
@@ -1740,7 +1933,7 @@ void readCommsSerial() {
         sBodyMode = false;
         sBodyGot = 0;
         sCmdSource = CommandSource::Comms;
-        webApiDispatch(sBodyHdr.method, sBodyHdr.path, n ? (const char *)sBodyBuf : "");
+        if (sBootComplete) webApiDispatch(sBodyHdr.method, sBodyHdr.path, n ? (const char *)sBodyBuf : "");
       }
       continue;
     }
@@ -1753,7 +1946,7 @@ void readCommsSerial() {
               hdr.length <= SHOWDUINO_DEPLOY_CHUNK_MAX) {
             if (hdr.length == 0) {
               sCmdSource = CommandSource::Comms;
-              webApiDispatch(hdr.method, hdr.path, "");
+              if (sBootComplete) webApiDispatch(hdr.method, hdr.path, "");
             } else {
               sBodyHdr = hdr;
               sBodyGot = 0;
@@ -1885,10 +2078,23 @@ void setup() {
   Serial.println("[ESTOP] Emergency input initialized (command path only; GPIO not assigned)");
 #endif
 
+  const uint8_t storedLatch = readEmergencyRecord();
+  emergencyLocked = showduinoEmergencyRecordRequiresLatch(storedLatch);
+  sLatchPersisted = storedLatch == SHOWDUINO_LATCH_ACTIVE;
+#if SHOWDUINO_ESTOP_GPIO >= 0
+  if (digitalRead(SHOWDUINO_ESTOP_GPIO) == SHOWDUINO_ESTOP_ASSERTED_LEVEL) {
+    emergencyLocked = true;
+    sBootEmergencySource = EmergencySource::Physical;
+  }
+#endif
+  if (emergencyLocked && !sLatchPersisted) sLatchPersisted = persistEmergencyRecord(true);
+  Serial.printf("[ESTOP] Boot latch=%s (NVS record=0x%02x)\n", emergencyLocked ? "ACTIVE" : "CLEAR", storedLatch);
+
   /* Generic I/O enters explicit high-impedance safe state before SD mount. */
   showduinoIOBegin(sendToDirectorC);
 
   emergencyPixelsBegin();
+  if (emergencyLocked) emergencyPixelsSetWhite();
 
   stageStorageSetLinkPump(pumpLocalServices);
   Serial.println("[SD] Mounting SD card...");
@@ -1904,9 +2110,15 @@ void setup() {
   }
 
   showPixelsApplyPersisted();
+  if (emergencyLocked) showPixelsOnEmergency(true);
 
   gRuntime.begin(sendToDirectorC);
   gRuntime.setOutputHooks(showCueNodeReady, showResetOutputs);
+  // AUD-C01: three consecutive mid-show aborts caused by node loss escalate
+  // to a latched ESTOP (source 5) instead of aborting the show a fourth time.
+  gRuntime.setNodeLossEstopHook([](uint32_t /* nowMs */) {
+    triggerEmergency(EmergencySource::NodeLoss);
+  });
   gRuntime.setDispatch(timelineDispatchCommand);
 
   stageAudioBegin();
@@ -1947,7 +2159,11 @@ void setup() {
   webApiBegin(bootMs);
   showNetworkBegin();
 
-  gRuntime.bootToIdle();
+  // Never publish IDLE before restoring a pending emergency.
+  servicePhysicalEstop();
+  sBootComplete = true;
+  if (emergencyLocked) triggerEmergency(sBootEmergencySource);
+  else gRuntime.bootToIdle();
   lastHeartbeatMs = millis();
   Serial.println("[SYSTEM] Showduino ready");
   sendToDirector("BOOT:STAGE_ENGINE_READY");
@@ -1993,6 +2209,10 @@ void loop() {
   showPixelsService();
 
   if (emergencyLocked) {
+    if (!sLatchPersisted && millis() - sLatchRetryMs >= 1000UL) {
+      sLatchRetryMs = millis();
+      sLatchPersisted = persistEmergencyRecord(true);
+    }
     statusLedWrite((millis() / 250) % 2 == 0 ? HIGH : LOW);
     emergencyPixelsService();
   }

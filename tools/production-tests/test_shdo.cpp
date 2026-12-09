@@ -468,7 +468,7 @@ int main() {
            "first-audio-test keeps production id");
     expect(std::strcmp(hello.name, "First Audio Test") == 0,
            "first-audio-test keeps production name");
-    expect(helloCount == 4, "first-audio-test compiles four runtime cues");
+    expect(helloCount == 3, "first-audio-test compiles three runtime cues");
 
     bool sawVol = false, sawPlay = false, sawStop = false, sawEnd = false;
     bool sawPixel = false, sawLamp = false, sawGpio = false, sawEmerg = false;
@@ -478,15 +478,12 @@ int main() {
       std::printf("  %lu ms -> %s\n",
                   (unsigned long)helloCues[i].timeMs, helloCues[i].command);
       if (helloCues[i].timeMs == 3000 &&
-          std::strcmp(helloCues[i].command, "AUDIO:NODE:VOLUME:80") == 0) {
+          std::strcmp(helloCues[i].command, "AUDIO:NODE:PLAY:test.wav:VOL=80") == 0) {
         sawVol = true;
-      }
-      if (helloCues[i].timeMs == 3000 &&
-          std::strcmp(helloCues[i].command, "AUDIO:NODE:PLAY:test.wav") == 0) {
         sawPlay = true;
       }
       if (helloCues[i].timeMs == 25000 &&
-          std::strcmp(helloCues[i].command, "AUDIO:NODE:STOP") == 0) {
+          std::strcmp(helloCues[i].command, "AUDIO:NODE:STOP:test.wav") == 0) {
         sawStop = true;
       }
       if (helloCues[i].timeMs == 30000 &&
@@ -499,7 +496,7 @@ int main() {
       if (std::strstr(helloCues[i].command, "EMERGENCY") != nullptr) sawEmerg = true;
       if (helloCues[i].timeMs > lastMs) lastMs = helloCues[i].timeMs;
     }
-    expect(sawVol, "first-audio-test emits VOLUME:80 at 3000 ms");
+    expect(sawVol, "first-audio-test emits atomic PLAY:test.wav:VOL=80 at 3000 ms");
     expect(sawPlay, "first-audio-test emits PLAY:test.wav at 3000 ms");
     expect(sawStop, "first-audio-test emits STOP at 25000 ms");
     expect(sawEnd, "first-audio-test ends at 30000 ms");
@@ -558,14 +555,14 @@ int main() {
       const ShdoStatus webStatus = shdoCompile(web.c_str(), web.size(), &webManifest, webCues, 64,
                                                &webCount, err, sizeof(err));
       expect(webStatus == SHDO_OK, "website Studio export compiles");
-      expect(webCount == 28, "website Studio export yields 28 cues");
+      expect(webCount == 26, "website Studio export yields 26 cues");
       bool p4Fx = false, nodeFx = false, thunder = false, scream = false;
       for (uint16_t i = 0; i < webCount; ++i) {
         const char *c = webCues[i].command;
         if (webCues[i].timeMs == 0 && std::strcmp(c, "PIXEL:SEGMENT:0:FX:LIGHTNING") == 0) p4Fx = true;
         if (webCues[i].timeMs == 500 && std::strcmp(c, "PIXEL:NODE:LED-01:SEGMENT:0:FX:FIRE") == 0) nodeFx = true;
-        if (webCues[i].timeMs == 1000 && std::strcmp(c, "AUDIO:NODE:PLAY:thunder.wav") == 0) thunder = true;
-        if (webCues[i].timeMs == 6000 && std::strcmp(c, "AUDIO:NODE:PLAY:scream.wav") == 0) scream = true;
+        if (webCues[i].timeMs == 1000 && std::strcmp(c, "AUDIO:NODE:PLAY:thunder.wav:VOL=80") == 0) thunder = true;
+        if (webCues[i].timeMs == 6000 && std::strcmp(c, "AUDIO:NODE:PLAY:scream.wav:VOL=90") == 0) scream = true;
       }
       expect(p4Fx, "website export: P4 pixel lightning at 0 ms");
       expect(nodeFx, "website export: Pixel Node fire at 500 ms");
@@ -626,6 +623,13 @@ int main() {
         if (std::strcmp(c[i].command, ("AUDIO:NODE:PLAY:" + std::string(43, 'g') + ".wav").c_str()) == 0) complete = true;
       }
       expect(fitStatus == SHDO_OK && complete, "47-character audio name compiles to the complete command");
+      // AUD-H19: the atomic PLAY:VOL form does not fit a 47-character
+      // file, so the compiler falls back to the VOLUME+PLAY pair.
+      bool longVol = false;
+      for (uint16_t i = 0; i < n; ++i) {
+        if (std::strcmp(c[i].command, "AUDIO:NODE:VOLUME:80") == 0) longVol = true;
+      }
+      expect(longVol, "47-character audio name falls back to VOLUME+PLAY");
       const std::string over = withName(48);
       expect(shdoCompile(over.c_str(), over.size(), &m, c, 16, &n, err, sizeof(err)) == SHDO_COMMAND_TOO_LONG,
              "48-character audio name is refused");
@@ -647,8 +651,11 @@ int main() {
              "action.value consumes one member in either order");
       bool explicitFile=false, volume=false;
       for(uint16_t i=0;i<n;++i){
-        explicitFile |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:PLAY:explicit.wav");
-        volume |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:VOLUME:34");
+        // AUD-H19: volume rides on the PLAY cue (atomic PLAY:VOL); a long
+        // filename falls back to a separate VOLUME cue, asserted in the
+        // 47-character boundary test below.
+        explicitFile |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:PLAY:explicit.wav:VOL=34");
+        volume |= !std::strcmp(actionCues[i].command,"AUDIO:NODE:PLAY:explicit.wav:VOL=34");
       }
       expect(explicitFile && volume,"explicit params file and volume survive action member order");
     }
@@ -709,11 +716,38 @@ int main() {
     expect(compile(body,c,&n)==SHDO_OK,"overlapping audio and independent ambience compile");
     bool oldStop=false,newStop=false,bedStop=false;
     for(unsigned i=0;i<n;++i){
-      oldStop|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
-      newStop|=c[i].timeMs==2000&&!strcmp(c[i].command,"AUDIO:NODE:STOP");
-      bedStop|=c[i].timeMs==800&&!strcmp(c[i].command,"AMBIENCE:STOP");
+      oldStop|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:same.wav");
+      newStop|=c[i].timeMs==2000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:same.wav");
+      bedStop|=c[i].timeMs==800&&!strcmp(c[i].command,"AMBIENCE:STOP:/showduino/audio/ambience/bed.wav");
     }
     expect(!oldStop&&newStop&&bedStop,"older clip cannot stop newer same-file playback; independent ambience stops normally");
+    // AUD-H06: sequential clips on one route each get a STOP tagged with
+    // their own file (previously both STOPs were bare and identical).
+    auto seqBody = clip("a","sound","one.wav",0,1000)+","+clip("b","sound","two.wav",2000,1000);
+    expect(compile(seqBody,c,&n)==SHDO_OK,"sequential audio clips compile");
+    bool stopOne=false,stopTwo=false;
+    for(unsigned i=0;i<n;++i){
+      stopOne|=c[i].timeMs==1000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:one.wav");
+      stopTwo|=c[i].timeMs==3000&&!strcmp(c[i].command,"AUDIO:NODE:STOP:two.wav");
+    }
+    expect(stopOne&&stopTwo,"each clip end STOP names its own file");
+    // AUD-H12: legacy audio fade/pan/rate are refused like Studio refuses
+    // them; default values (fade 0, pan 0, rate 1) still compile.
+    auto withParam = [&](const char *extra) {
+      std::string doc = clip("bad","sound","valid.wav",0,100);
+      doc.replace(doc.find("\"volume\":60"),11,std::string("\"volume\":60,")+extra);
+      return doc;
+    };
+    expect(compile(withParam("\"fadeIn\":500"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio fadeIn refused");
+    expect(compile(withParam("\"fadeOut\":500"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio fadeOut refused");
+    expect(compile(withParam("\"pan\":50"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio pan refused");
+    expect(compile(withParam("\"rate\":2"),c,&n)==SHDO_UNSUPPORTED_ACTION,"audio rate 2 refused");
+    expect(compile(withParam("\"fadeIn\":0,\"fadeOut\":0,\"pan\":0,\"rate\":1"),c,&n)==SHDO_OK,"audio defaults (fade 0, pan 0, rate 1) compile");
+    {
+      const ShdoStatus st = compile(withParam("\"fadeIn\":500"),c,&n);
+      expect(st==SHDO_UNSUPPORTED_ACTION && std::strstr(err,"fade/pan/rate")!=nullptr,
+             "fade refusal names fade/pan/rate like Studio");
+    }
     expect(compile(clip("bad","sound","wrong.ogg",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject unsupported audio extension at compile");
     expect(compile(clip("bad","sound","bad name.wav",0,100),c,&n)==SHDO_UNSUPPORTED_ACTION,"reject invalid audio path at compile");
     auto badVolume=clip("bad","sound","valid.wav",0,100);
