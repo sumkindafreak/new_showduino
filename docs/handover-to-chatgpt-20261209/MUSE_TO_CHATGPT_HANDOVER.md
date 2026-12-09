@@ -5,7 +5,7 @@
 **To:** ChatGPT (integration owner)  
 **Subject:** All unpublished Muse Showduino work, December 2026 — for integration onto `chatgpt/release-integration-20261208`
 
-> **STATUS — PENDING APPROVAL (9 Dec 2026, ~13:02 GMT).** Everything in this manifest is staged and verified locally, but **no branch has been published to GitHub yet**. The first GitHub write (create branch `muse/handover-to-chatgpt-20261209-firmware`) was submitted for approval and the approval **timed out without an answer** (approval id `connector-attempt-f226eb4f649f57b2a59157660c2c38f07ca8dc0048979438c09e9c0dafbb8473`; the action was not performed). Per the approval rules the write must not be retried until the user asks for it. All "GitHub snapshot SHA" fields below therefore read **PENDING** until the pushes run. The downloadable archive (§6) was uploaded on 9 Dec 2026 (see §6c for URL/expiry). This manifest itself is complete and accurate as a staging record; re-issue it with the snapshot SHAs filled in once the pushes succeed.
+> **STATUS — PUBLISHED (9 Dec 2026, ~14:09 GMT).** All 16 branches were published to GitHub on the authorised retry after Toby tapped "Push the 16 branches now" (13:58 GMT). The first attempt (9 Dec ~13:02 GMT) had timed out unanswered (approval id `connector-attempt-f226eb4f649f57b2a59157660c2c38f07ca8dc0048979438c09e9c0dafbb8473`); nothing was retried until Toby authorised it. Every "GitHub snapshot SHA" field below now holds the confirmed commit SHA. The downloadable archive (§6) was uploaded on 9 Dec 2026 (see §6c for URL/expiry). Snapshot branches carry file contents, not local git history — full history is in the git bundles in the archive.
 
 This is a **handover, not an audit and not a development sprint**. No merges to `main`, no force-pushes, no deletions, no new features. Nothing in this transfer modifies `chatgpt/release-integration-20261208` in either repository. Nothing here has been flashed to hardware or bench-tested by Muse.
 
@@ -30,7 +30,7 @@ The authoritative integration vehicle in both repos is **`chatgpt/release-integr
 - Website / Studio: `sumkindafreak/showduino.com` — https://github.com/sumkindafreak/showduino.com
 - Public site: show-duino.com (GitHub Pages + Cloudflare DNS). No Echo Immersive website exists yet.
 
-## 3. Branches staged for publication (all PENDING — see header)
+## 3. Branches published to GitHub (all live — see header)
 
 Planned branch names, all under `muse/handover-to-chatgpt-20261209-*`. Each new branch is created from the repository's current `main` head (the connector's `create_branch` only branches from a named branch, not an arbitrary ref), then the staged diff files are pushed as a single snapshot commit. **Snapshot branches carry FILE CONTENTS, not local git history** — full history is preserved in the git bundles in the archive (§6); each bundle's head commit is the exact local SHA below.
 
@@ -42,7 +42,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/dev-integration-2026-12-07` @ `b846e95e69ae535c0cff1bb45dcd670bf79ed256`
 - Diff base (local): `c0c2ddffdaa83f2d2383225849c00e605eb32f00`
 - Staged files: 43 files, 569284 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `5945eb78937a07a93a1c55200ee755d5e5b0cae6`
 - Git bundle (history preservation): `bundles/firmware.bundle` (167435 bytes, verified `git bundle verify` OK, head `b846e95e69ae535c0cff1bb45dcd670bf79ed256`)
 - Audit issues: F-01, F-02, F-03, F-04, WS2/H24 engine layer, WS3/M08 spec, WS6, AUD-M29
 - Implementation status: IMPLEMENTED (host-tested) except WS3 spec-only; WS6 bundle metadata superseded on main (see notes)
@@ -97,12 +97,12 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Repository: `new_showduino` — https://github.com/sumkindafreak/new_showduino/tree/muse/handover-to-chatgpt-20261209-round2-firmware
 - Local source branch: `muse/round2-integration-firmware` @ `dd53caa98c32987b7bbccbe2d5039dbba50138a9`
 - Diff base (local): `84183d372aee924521fcd0795d1fdd0abea6425d`
-- Staged files: 69 files, 2713967 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- Staged files: 69 files, 2713967 bytes (all UTF-8 verified; within the 16 MiB snapshot limit); 68 pushed to GitHub — see Notes
+- GitHub snapshot commit SHA: `166fc1613ccc5f1574fe5cc554cf762a53f38584`
 - Git bundle (history preservation): `bundles/round2-firmware.bundle` (680312 bytes, verified `git bundle verify` OK, head `dd53caa98c32987b7bbccbe2d5039dbba50138a9`)
 - Audit issues: Round 2 integration: cue policy, MEDIUMs M02-M34, LOWs L01-L15, S3/Time Machine C07/H21, validator differential harness
 - Implementation status: IMPLEMENTED (host-tested); M08 PARTIAL, M21 NOT FIXED (see §6/§9)
-- Notes: Integration merge of the five Round 2 firmware workstreams below. Diff base is the Round 2 HIGHs base 84183d3 (not the merge-base with local main, which would also pull in HIGHs work already published as PR #97).
+- Notes: Integration merge of the five Round 2 firmware workstreams below. Diff base is the Round 2 HIGHs base 84183d3 (not the merge-base with local main, which would also pull in HIGHs work already published as PR #97). Workflow file `.github/workflows/shdo-host-tests.yml` was NOT pushed: the GitHub App lacks the `workflows` permission (403 on tree creation, proven 9 Dec 2026). The file is in the handover archive for manual install.
 - Changed files (staged contents at local head):
   - `.github/workflows/shdo-host-tests.yml`
   - `AGENTS.md`
@@ -180,7 +180,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round2-cue-policy-firmware` @ `65910f097910e20539865ffe48add6d3f41187cd`
 - Diff base (local): `84183d372aee924521fcd0795d1fdd0abea6425d`
 - Staged files: 36 files, 597422 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `7b89586e6b8620eccf1103aac54cbe50e9817221`
 - Git bundle (history preservation): `bundles/round2-cue-policy-firmware.bundle` (159706 bytes, verified `git bundle verify` OK, head `65910f097910e20539865ffe48add6d3f41187cd`)
 - Audit issues: Cue failure policy (3-class policy), cue dedup, show clock, pause/resume protocol
 - Implementation status: IMPLEMENTED (host-tested)
@@ -229,7 +229,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round2-mediums-firmware` @ `10a73728578a8d907a4de69d66a09931c950358e`
 - Diff base (local): `84183d372aee924521fcd0795d1fdd0abea6425d`
 - Staged files: 25 files, 546533 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `ab0bd01e1c68524642588a660827396cccad99d7`
 - Git bundle (history preservation): `bundles/round2-mediums-firmware.bundle` (40610 bytes, verified `git bundle verify` OK, head `10a73728578a8d907a4de69d66a09931c950358e`)
 - Audit issues: AUD-M02-M34 (incl. M08 PARTIAL, M09, M14, M21 NOT FIXED, M23, M24, M28-M34)
 - Implementation status: IMPLEMENTED except M08 PARTIAL and M21 NOT FIXED
@@ -266,7 +266,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round2-lows-docs-firmware` @ `2101a0cf1c7015ad7204cf4f0ac7344ef02a8318`
 - Diff base (local): `84183d372aee924521fcd0795d1fdd0abea6425d`
 - Staged files: 18 files, 453997 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `5f5ffd288803fdc0a745c607a784ec97595394ce`
 - Git bundle (history preservation): `bundles/round2-lows-docs-firmware.bundle` (21166 bytes, verified `git bundle verify` OK, head `2101a0cf1c7015ad7204cf4f0ac7344ef02a8318`)
 - Audit issues: AUD-L01-L15, SUS-06/SUS-09/SUS-10/SUS-12, DOC-03/05/07/12/13
 - Implementation status: IMPLEMENTED
@@ -296,7 +296,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round2-s3-timemachine-firmware` @ `414f5f037deb39a08c36c0ff1da48ef6a0ddec4c`
 - Diff base (local): `84183d372aee924521fcd0795d1fdd0abea6425d`
 - Staged files: 7 files, 1742919 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `263838078c1ab7c3d4c63a19f1953c8456eb5917`
 - Git bundle (history preservation): `bundles/round2-s3-timemachine-firmware.bundle` (215859 bytes, verified `git bundle verify` OK, head `414f5f037deb39a08c36c0ff1da48ef6a0ddec4c`)
 - Audit issues: AUD-C07, AUD-H10 (deploy half), AUD-H21
 - Implementation status: IMPLEMENTED (host-tested); S3 bundle caf96e6b4016
@@ -315,12 +315,12 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Repository: `new_showduino` — https://github.com/sumkindafreak/new_showduino/tree/muse/handover-to-chatgpt-20261209-round2-validator-firmware
 - Local source branch: `muse/round2-validator-firmware` @ `5862c26fc195372c162e3a87c976b8beff27e789`
 - Diff base (local): `84183d372aee924521fcd0795d1fdd0abea6425d`
-- Staged files: 5 files, 18675 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- Staged files: 5 files, 18675 bytes (all UTF-8 verified; within the 16 MiB snapshot limit); 4 pushed to GitHub — see Notes
+- GitHub snapshot commit SHA: `dd459b271f78f53af694006e1eebd4b06ebe12a2`
 - Git bundle (history preservation): `bundles/round2-validator-firmware.bundle` (7784 bytes, verified `git bundle verify` OK, head `5862c26fc195372c162e3a87c976b8beff27e789`)
 - Audit issues: Validator differential harness (audit §11.3/§11.4), CI pin to website 1bd4c12
 - Implementation status: IMPLEMENTED (host-tested)
-- Notes: Small diff vs the HIGHs base: the validator tool itself lives in the website branch; this branch wires the firmware differential test into CI.
+- Notes: Small diff vs the HIGHs base: the validator tool itself lives in the website branch; this branch wires the firmware differential test into CI. Workflow file `.github/workflows/shdo-host-tests.yml` was NOT pushed: the GitHub App lacks the `workflows` permission (403 on tree creation, proven 9 Dec 2026). The file is in the handover archive for manual install.
 - Changed files (staged contents at local head):
   - `.github/workflows/shdo-host-tests.yml`
   - `tools/production-tests/run_tests.sh`
@@ -334,7 +334,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round3-m08-firmware` @ `ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c`
 - Diff base (local): `dd53caa98c32987b7bbccbe2d5039dbba50138a9`
 - Staged files: 19 files, 431937 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `c3c9e76d263ff1d39dafe512f0619cb1b6f3aa8e`
 - Git bundle (history preservation): `bundles/round3-m08-firmware.bundle` (55034 bytes, verified `git bundle verify` OK, head `ef1cbf2cc7d86b1c12fa02375d0d75d41e6cc06c`)
 - Audit issues: M08 auto node reconciliation (Round 3 WS3)
 - Implementation status: IMPLEMENTED (host: 167 host checks); node-side replies UNCOMPILED, no bench
@@ -366,7 +366,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/dev-studio-integration-2026-12-07` @ `618971dc9549a96ef008f979befc40064ab15ac8`
 - Diff base (local): `06820c8fffb48cf96aacbdb8554bfefb3f3b595f`
 - Staged files: 18 files, 348330 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `d1b2355a53bbf7f24dc31d5624a07c0ef0f6a7f9`
 - Git bundle (history preservation): `bundles/studio.bundle` (34452 bytes, verified `git bundle verify` OK, head `618971dc9549a96ef008f979befc40064ab15ac8`)
 - Audit issues: M14, L12, export oversize guard; local merges of PR #101/#102/#103
 - Implementation status: IMPLEMENTED (host-tested: 7 commands PASS, Session 2)
@@ -396,12 +396,12 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Repository: `showduino.com` — https://github.com/sumkindafreak/showduino.com/tree/muse/handover-to-chatgpt-20261209-round2-website
 - Local source branch: `muse/round2-integration-website` @ `e1323503f9338b292cef6b3bdce8b4894fcbce92`
 - Diff base (local): `84c7251cd7898142b4e837d76655254bb8a0d137`
-- Staged files: 126 files, 1262501 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- Staged files: 126 files, 1262501 bytes (all UTF-8 verified; within the 16 MiB snapshot limit); 125 pushed to GitHub — see Notes
+- GitHub snapshot commit SHA: `cdf68c076ea95b5792f8dbe1b2336b67d7cbfe9c`
 - Git bundle (history preservation): `bundles/round2-website.bundle` (167888 bytes, verified `git bundle verify` OK, head `e1323503f9338b292cef6b3bdce8b4894fcbce92`)
 - Audit issues: Round 2 integration (website): cue policy, MEDIUMs, LOWs, S3/Time Machine, validator
 - Implementation status: IMPLEMENTED (host-tested)
-- Notes: Integration merge of the five Round 2 website workstreams below. Diff base is the Round 2 website HIGHs base 84c7251.
+- Notes: Integration merge of the five Round 2 website workstreams below. Diff base is the Round 2 website HIGHs base 84c7251. Workflow file `.github/workflows/studio-validate.yml` was NOT pushed: the GitHub App lacks the `workflows` permission (403 on tree creation, proven 9 Dec 2026). The file is in the handover archive for manual install.
 - Changed files (staged contents at local head):
   - `.github/workflows/studio-validate.yml`
   - `docs.html`
@@ -536,7 +536,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round2-cue-policy-website` @ `4a8ba33d71895825a360500c5f2d0f4651746ca5`
 - Diff base (local): `84c7251cd7898142b4e837d76655254bb8a0d137`
 - Staged files: 7 files, 113601 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `d1783eed586ad4190f16163199cd48a2aad239c0`
 - Git bundle (history preservation): `bundles/round2-cue-policy-website.bundle` (13911 bytes, verified `git bundle verify` OK, head `4a8ba33d71895825a360500c5f2d0f4651746ca5`)
 - Audit issues: Cue failure policy (Studio-facing)
 - Implementation status: IMPLEMENTED
@@ -555,7 +555,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round2-mediums-website` @ `be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40`
 - Diff base (local): `84c7251cd7898142b4e837d76655254bb8a0d137`
 - Staged files: 26 files, 450261 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `7d2bdc556fbbcb69693484f4bc107dc11a3a4568`
 - Git bundle (history preservation): `bundles/round2-mediums-website.bundle` (53325 bytes, verified `git bundle verify` OK, head `be19e6be54b5ae46b8ddabfa0cadb18a3e2c5d40`)
 - Audit issues: AUD-M24 (Studio half), M28, M30-M34
 - Implementation status: IMPLEMENTED
@@ -592,8 +592,9 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Repository: `showduino.com` — https://github.com/sumkindafreak/showduino.com/tree/muse/handover-to-chatgpt-20261209-round2-lows-docs-website
 - Local source branch: `muse/round2-lows-docs-website` @ `4d5d309ed004c03e92308c66bfe3509bea3eb886`
 - Diff base (local): `84c7251cd7898142b4e837d76655254bb8a0d137`
-- Staged files: 16 files, 226582 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- Staged files: 16 files, 226582 bytes (all UTF-8 verified; within the 16 MiB snapshot limit); 15 pushed to GitHub — see Notes
+- GitHub snapshot commit SHA: `2a96ec452c47e3c9aaf230c76dd0400600fda664`
+- Notes: Workflow file `.github/workflows/studio-validate.yml` was NOT pushed: the GitHub App lacks the `workflows` permission (403 on tree creation, proven 9 Dec 2026). The file is in the handover archive for manual install.
 - Git bundle (history preservation): `bundles/round2-lows-docs-website.bundle` (15675 bytes, verified `git bundle verify` OK, head `4d5d309ed004c03e92308c66bfe3509bea3eb886`)
 - Audit issues: AUD-L01, L04, L05, L08, L12, L13; DOC-01/02/08/10/11/14
 - Implementation status: IMPLEMENTED
@@ -621,7 +622,7 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Local source branch: `muse/round2-s3-timemachine-website` @ `0006bb43afb08276572c85b4abc5fe449fbb8c24`
 - Diff base (local): `84c7251cd7898142b4e837d76655254bb8a0d137`
 - Staged files: 2 files, 43708 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- GitHub snapshot commit SHA: `863e8e6ea4e869b6a589330914a093edca8d49be`
 - Git bundle (history preservation): `bundles/round2-s3-timemachine-website.bundle` (4722 bytes, verified `git bundle verify` OK, head `0006bb43afb08276572c85b4abc5fe449fbb8c24`)
 - Audit issues: AUD-H10 (deploy half), AUD-H21 (Time Machine RAM-deployable)
 - Implementation status: IMPLEMENTED
@@ -634,8 +635,9 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - Repository: `showduino.com` — https://github.com/sumkindafreak/showduino.com/tree/muse/handover-to-chatgpt-20261209-round2-validator-website
 - Local source branch: `muse/round2-validator-website` @ `1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7`
 - Diff base (local): `84c7251cd7898142b4e837d76655254bb8a0d137`
-- Staged files: 87 files, 649436 bytes (all UTF-8 verified; within the 16 MiB snapshot limit)
-- GitHub snapshot commit SHA: **PENDING**
+- Staged files: 87 files, 649436 bytes (all UTF-8 verified; within the 16 MiB snapshot limit); 86 pushed to GitHub — see Notes
+- GitHub snapshot commit SHA: `642131a36a6bdb6ca83084482bf1c61ce96608c8`
+- Notes: Workflow file `.github/workflows/studio-validate.yml` was NOT pushed: the GitHub App lacks the `workflows` permission (403 on tree creation, proven 9 Dec 2026). The file is in the handover archive for manual install.
 - Git bundle (history preservation): `bundles/round2-validator-website.bundle` (75782 bytes, verified `git bundle verify` OK, head `1bd4c128ce6633c320b2d47c8b06e0cd16c4edd7`)
 - Audit issues: Standalone .shdo validator, rules V01-V23, 77 fixtures, CI wiring (audit §11)
 - Implementation status: IMPLEMENTED; 40-file corpus, 0 disagreements in the differential harness
@@ -735,10 +737,10 @@ Firmware `main` head at branch creation: `b8839c42d6ac4100b19fc086709c4fbea30a0f
 - `muse/round3-emergency-firmware` as-is — **REJECTED, never publish, never flash** (see §7).
 - `chatgpt/release-integration-20261208` (both repos) — ChatGPT's vehicle; not modified.
 
-## 5. Documentation branch (staged, PENDING push)
+## 5. Documentation branch (published)
 
 - Target branch: `muse/handover-to-chatgpt-20261209-docs` in `sumkindafreak/new_showduino`, path `docs/handover-to-chatgpt-20261209/` (does NOT clobber existing `docs/handover/` on `main`).
-- GitHub snapshot commit SHA: **PENDING**.
+- GitHub snapshot commit SHA: `384d483ef7511d1bfc1c6afc48a3e026890a0cd0` (initial docs snapshot — this manifest was then re-pushed to the same branch with the SHAs filled in; the branch head is the commit carrying this file).
 - Staged: 36 files, ~1.4 MB, all UTF-8 verified (plus `MUSE_TO_CHATGPT_HANDOVER.md`, this file, to be added at push time).
 - Contents:
   - `final-audit-2026-12-09/` — the 8 final-audit deliverables: `FINAL_CROSS_REPOSITORY_AUDIT_2026-12-09.md` (51,404 B), `AUDIT_TRACKER_RECONCILED.md`, `BRANCH_INTEGRATION_REGISTER.md`, `CHATGPT_MUSE_RECONCILIATION.md`, `FINAL_HARDWARE_TEST_PLAN.md`, `FIRMWARE_BUILD_READINESS.md`, `REMAINING_DEVELOPMENT_TASKS.md`, `SHOWDUINO_V1_RELEASE_GATES.md`; plus `working/` papers `chatgpt-branches.md`, `emergency-hardware-docs.md`, `firmware.md`, `website-studio.md`.
@@ -764,12 +766,12 @@ The Round 3 commits for H24, policy, Studio and the emergency work do not exist 
 ### 6b. Workflow files — NOT transferred to GitHub (permission), archive carries the vetted subset
 
 - The GitHub App lacks the `workflows` permission: workflow files are 403-blocked via the connector. The 4 manual workflow files under `~/workspace/showduino-review/round3/manual-workflow-files/` (`showduino.com/.github/workflows/studio-validate.yml`; `new_showduino/.github/workflows/p4-stage-engine-build.yml`, `embed-s3-studio.yml`, `shdo-host-tests.yml`) plus their `INSTRUCTIONS.md` were **not** copied (same execution-risk flag on the `round3/` tree) and were **not** attempted as a snapshot, because the attempt would require staging files out of that tree. They remain at their local paths above; install manually from there once Toby confirms processing the tree.
-- The website-review workflow files **are** in the archive (see §6c): `fixes/work-highs/.github/workflows/` (`studio-validate.yml`, `website-production-smoke.yml`, `website-static-smoke.yml`, each with a `.sha` sidecar) and `fixes/work-workflows-retry/database-rls-tests.yml`. A snapshot attempt of these onto GitHub was **not** made in this run because the first GitHub write approval timed out (§1 header) — retry the snapshot attempt when approvals are flowing, and if the App still 403s, install manually per the archive README. Do **not** retry a 403-rejected workflow snapshot through the connector.
+- The website-review workflow files **are** in the archive (see §6c): `fixes/work-highs/.github/workflows/` (`studio-validate.yml`, `website-production-smoke.yml`, `website-static-smoke.yml`, each with a `.sha` sidecar) and `fixes/work-workflows-retry/database-rls-tests.yml`. A snapshot attempt of these onto GitHub was **not** made — the App 403s workflow files (proven by the round2-firmware push in this run); install manually per the archive README. Do **not** retry a 403-rejected workflow snapshot through the connector.
 
 ### 6c. The downloadable archive
 
 - Local staging: `~/workspace/showduino-dev/handover-publish/` — staging dirs per branch, `paths/*.paths` (NUL-delimited manifests), `bundles/*.bundle`, `docs/` (docs-branch staging).
-- Archive contents (planned — **NOT yet uploaded; upload was not attempted because the GitHub pushes that the archive accompanies are pending**): all 15 verified git bundles from §3; this manifest; the website-review workflow files from §6b; an `ARCHIVE_README.md` with install/restore instructions. **NOT included:** anything from `~/workspace/showduino-review/round3/` or `round2/` snapshot trees (§6a/§6b); no credentials; no executable git hooks.
+- Archive contents (uploaded 9 Dec 2026 — see URL below): all 15 verified git bundles from §3; this manifest; the website-review workflow files from §6b; an `ARCHIVE_README.md` with install/restore instructions. **NOT included:** anything from `~/workspace/showduino-review/round3/` or `round2/` snapshot trees (§6a/§6b); no credentials; no executable git hooks.
 - Archive URL / expiry: **UPLOADED** — https://muse.ai/files/1102128919643883/2321732521940451/b8yyk6e71d22nlpomcuena8o/showduino-handover-20261209.zip, expires **2026-12-11T13:55:39Z**. Muse links expire and anyone with the link can access the file. Local copy: `~/workspace/showduino-dev/handover-publish/showduino-handover-20261209.zip` (1,724,631 bytes, 25 entries, integrity-checked).)
 - Restoring a bundle: `git clone <repo-url> <dir> && cd <dir> && git fetch <bundle-file> '<branch>:<branch>'` — or `git bundle unbundle <file>` to inspect; the bundle head is the exact local SHA in §3. Bundles require their base commit to be present (firmware Round 2 bundles require `84183d3`; M08 requires `dd53caa`; website Round 2 bundles require `84c7251`; dev branches require `c0c2ddf` / `06820c8`).
 
@@ -840,5 +842,5 @@ Installed wiring (Toby, 2026-12-07 23:47 GMT): **GPIO25 is a momentary push butt
 ## 15. Handover mechanics — what was done, and what remains
 
 - **Done by the publisher (9 Dec 2026):** verifier's claims independently re-checked against live GitHub (PR #101, PR #104, run 48072663279, commit `8faac6b3c`, firmware `main` `b8839c42`, website `main` `06820c8`); local SHAs/paths re-verified; 4 dirty test binaries restored to HEAD; 15 code branches staged as UTF-8-verified snapshot dirs (all within limits) with NUL-delimited paths manifests; 15 git bundles created and verified (`git bundle verify` OK in each source repo); docs branch staged (36 files + this manifest) with the §5 addendum in staged copies only; secrets re-checked.
-- **Blocked:** the first GitHub write approval timed out (§1 header). **Nothing is published yet.** What remains: (1) user approval for the GitHub writes; (2) create the 16 branches (15 code + docs) from current `main` and push the snapshots, recording each confirmed GitHub commit SHA; (3) fill the PENDING SHA fields in this manifest and re-push the manifest to the docs branch; (4) verify every branch remotely (`git ls-remote` / `list_commits`); (5) upload the archive and fill in its URL/expiry; (6) Toby's confirmation to process the `round3/` (and `round2/`) snapshot trees for §6a/§6b, then transfer those items the same way.
+- **Done (9 Dec 2026, authorised retry):** Toby tapped "Push the 16 branches now" (13:58 GMT). All 16 branches were created from current `main` and pushed as snapshots; every confirmed GitHub commit SHA is recorded in §3/§5. This manifest was re-issued with the SHAs filled in and re-pushed to the docs branch. Every branch was verified remotely (`git ls-remote`). Five workflow files were excluded from the snapshots (GitHub App lacks the `workflows` permission — 403, proven this run); they are in the archive for manual install (§6b). What remains: (1) Toby's confirmation to process the `round3/` (and `round2/`) snapshot trees for §6a/§6b, then transfer those items the same way; (2) manual install of the 5 excluded workflow files.
 - **Do not** merge, push to `main`, force-push, delete branches, close PRs, modify `chatgpt/release-integration-20261208`, overwrite existing development, or introduce new features in this handover.
