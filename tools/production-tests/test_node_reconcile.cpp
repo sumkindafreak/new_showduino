@@ -122,6 +122,18 @@ int main() {
     CHECK(m.valid && !m.mosfetAnyOn);
   }
 
+  {
+    // Production Audio and C3 Lamp report colon-delimited MAC identities.
+    NodeSnapshot s;
+    CHECK(parseSnapshot("RECONCILE:SNAPSHOT:AUDIO:ID=AA:BB:CC:DD:EE:FF:LASTSEQ=87:SHOWMS=45200:EM=0:CLOCK=1:STATE=LOOPING:ASSET=bed.wav:PIXSEG=2", s));
+    CHECK(!strcmp(s.nodeId, "AA:BB:CC:DD:EE:FF"));
+    CHECK(s.lastSeq == 87 && s.audioLooping && !strcmp(s.audioAsset, "bed.wav"));
+    CHECK(parseSnapshot("RECONCILE:SNAPSHOT:LAMP:ID=01:23:45:67:89:ab:LASTSEQ=9:SHOWMS=1000:EM=0:CLOCK=1:FX=UNSTABLE_FLAME:ACTIVE=1", s));
+    CHECK(!strcmp(s.nodeId, "01:23:45:67:89:ab") && s.lampActive);
+    CHECK(!parseSnapshot("RECONCILE:SNAPSHOT:AUDIO:ID=AA:BB:CC:DD:EE:FF:ID=AUDIO-99:STATE=IDLE", s));
+    CHECK(!s.valid && !strcmp(s.parseError, "DUPLICATE_ID"));
+  }
+
   // ---- 2. Phase mapping ------------------------------------------------
   CHECK(phaseForShowState(SHOW_STATE_RUNNING) == ShowPhase::Running);
   CHECK(phaseForShowState(SHOW_STATE_PAUSED) == ShowPhase::Paused);
