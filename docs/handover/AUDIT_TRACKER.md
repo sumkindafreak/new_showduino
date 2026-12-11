@@ -1,5 +1,7 @@
 # Showduino — Audit tracker (77 items)
 
+> **10 December 2026 evidence update:** This document retains its historical 7–8 December snapshot and item-level findings. The three firmware build failures are superseded by verified passing CI; firmware PR #101 is merged and ten USB packages exist. See [verified build and bench readiness](BUILD_AND_BENCH_READINESS_2026-12-10.md) for exact commits, package provenance, current Studio status and remaining gates. Do not infer physical acceptance or closure of all audit items.
+
 **Date:** 2026-12-07 · **Source:** `~/workspace/showduino-review/AUDIT_RECONCILIATION_2026-12-07.md` (audit-recovery subagent, coordinator session `bff84f5f`)
 **Audit baseline:** `SHDO_AUDIT.md` (77 items; website `ccac988d` / firmware `94080bb`, 2026-12-03)
 **Checked against:** local clone `repo/` @ `94af311` (2026-11-30 snapshot — **stale**; predates the audit baseline, the 2026-12-03 merges of PR #96/#100, the HIGHs branches, Round 2 and Round 3) and website @ `ccac988d`.

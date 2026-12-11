@@ -6,7 +6,7 @@
 
 ## 0. What to flash / load first (unchanged from Round 2, updated SHAs)
 
-- Firmware: use the exact successful candidate commit from PR #101 (`chatgpt/release-integration-20261208`), not main or an unpublished branch. Download the corresponding USB bench package from the [PR checks](https://github.com/sumkindafreak/new_showduino/pull/101/checks), or use `tools/release/build_bench_candidate.py`. Confirm successful packaging and matching manifest SHA-256 before flashing.
+- Firmware: use the exact successful candidate commit from PR #101 (`chatgpt/release-integration-20261208`), not main or an unpublished branch. Use candidate `8faac6b3c79519cffb16fd1a7946f6924323f495` and download the corresponding USB bench package from the [successful packaging run](https://github.com/sumkindafreak/new_showduino/actions/runs/48299750166); see [verified build provenance and artifact digests](BUILD_AND_BENCH_READINESS_2026-12-10.md), or use `tools/release/build_bench_candidate.py`. Confirm successful packaging and matching manifest SHA-256 before flashing.
 - S3 Studio: the USB bench packaging workflow regenerates the embedded bundle from the pinned website integration commit, retaining the generated header hash and asset report. Check `GET /api/comms` against that package's `last-build.json`. The older generated header in the source checkout is not equivalent to the regenerated package.
 - Record the `FW:` reply from the P4 at the start of every bench session (it carries the compile-time build stamp, e.g. `FW:<version> built <date> <time>`) together with the git commit you flashed from, so each result ties to a build.
 - Keep a bench log: date, firmware commit, website commit, which test, what you saw. A test with no log entry is not a pass.
