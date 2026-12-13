@@ -1,0 +1,3 @@
+# Active P4 build coverage
+
+AUD-F23 / H20: the obsolete `p4-stage-engine-build.yml` referenced the archived `stage-engine/esp32-p4` IDF tree, not the active Arduino sketch. It is retired, not a skipped active test. `.github/workflows/active-arduino-builds.yml` already compiles the actual `firmware/stage-engine-p4/ShowduinoStageEngineP4` sketch on PRs/pushes that touch active P4 files or shared protocol, with ESP32 Arduino core 3.3.12 and pinned board settings. It publishes build evidence and supports manual dispatch. `software-host-checks.yml` and `shdo-host-tests.yml` cover host tests. No build replaces physical validation. Use the active workflow for every P4 release candidate.
