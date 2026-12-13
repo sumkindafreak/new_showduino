@@ -1,5 +1,7 @@
 # Showduino — Next actions
 
+> **10 December 2026 evidence update:** This document retains its historical 7–8 December snapshot and item-level findings. The three firmware build failures are superseded by verified passing CI; firmware PR #101 is merged and ten USB packages exist. See [verified build and bench readiness](BUILD_AND_BENCH_READINESS_2026-12-10.md) for exact commits, package provenance, current Studio status and remaining gates. Do not infer physical acceptance or closure of all audit items.
+
 **Date:** 2026-12-07 · **Prepared by:** handover-documentation subagent, coordinator session `bff84f5f`
 **Status:** Handover documentation. No merges, no force-pushes, no deletes. Nothing here authorises work beyond what Toby approves.
 

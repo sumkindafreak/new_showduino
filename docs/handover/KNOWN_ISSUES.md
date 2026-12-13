@@ -1,5 +1,7 @@
 # Showduino — Known issues
 
+> **10 December 2026 evidence update:** This document retains its historical 7–8 December snapshot and item-level findings. The three firmware build failures are superseded by verified passing CI; firmware PR #101 is merged and ten USB packages exist. See [verified build and bench readiness](BUILD_AND_BENCH_READINESS_2026-12-10.md) for exact commits, package provenance, current Studio status and remaining gates. Do not infer physical acceptance or closure of all audit items.
+
 **Date:** 2026-12-07 · **Prepared by:** handover-documentation subagent, coordinator session `bff84f5f`
 **Status:** Handover documentation. Nothing here is fixed by this document — it records what is known to be wrong, where, and what blocks each fix. Verdict remains **NOT READY for a live show**.
 **Sources:** `~/workspace/showduino-dev/IMPLEMENTATION_FIRMWARE_2026-12-07.md` (fresh clone, firmware main `c0c2ddff`), `~/workspace/showduino-dev/IMPLEMENTATION_STUDIO_2026-12-07.md` (fresh clone, website main `06820c8f`), `~/workspace/showduino-review/AUDIT_RECONCILIATION_2026-12-07.md`, `~/workspace/showduino-review/INTEGRATION_REGISTER_WORKING.md`.

@@ -1,5 +1,7 @@
 # Showduino — Release readiness (February 2027)
 
+> **10 December 2026 evidence update:** This document retains its historical 7–8 December snapshot and item-level findings. The three firmware build failures are superseded by verified passing CI; firmware PR #101 is merged and ten USB packages exist. See [verified build and bench readiness](BUILD_AND_BENCH_READINESS_2026-12-10.md) for exact commits, package provenance, current Studio status and remaining gates. Do not infer physical acceptance or closure of all audit items.
+
 **Date:** 2026-12-07 · **Prepared by:** handover-documentation subagent, coordinator session `bff84f5f`
 **Assessment basis:** evidence only — the audit reconciliation, the integration register, and the firmware/Studio implementation reviews of 2026-12-07. Code written is not verification. Host-test claims are worker-reported until re-run on the integration branch. No bench test has passed anywhere.
 **Verdict: NOT READY for a live show, and NOT READY for February 2027 as things stand.** What must change is listed in §4.

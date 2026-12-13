@@ -1,5 +1,7 @@
 # Showduino — Integration register
 
+> **10 December 2026 evidence update:** This document retains its historical 7–8 December snapshot and item-level findings. The three firmware build failures are superseded by verified passing CI; firmware PR #101 is merged and ten USB packages exist. See [verified build and bench readiness](BUILD_AND_BENCH_READINESS_2026-12-10.md) for exact commits, package provenance, current Studio status and remaining gates. Do not infer physical acceptance or closure of all audit items.
+
 **Date:** 2026-12-07 (evening) · **Prepared by:** handover-documentation subagent, coordinator session `bff84f5f`
 **Status:** Handover documentation. Do not merge anything yet. No force-push anywhere; no merge into main without Toby.
 **Source:** `~/workspace/showduino-review/INTEGRATION_REGISTER_WORKING.md` (reconciliation subagent, 2026-12-07 evening). Bases verified live via the GitHub connector 2026-12-07 ~23:00 GMT: firmware main `c0c2ddff`, website main `06820c8f`; PRs #97/#98/#99 (firmware), #101/#102/#103 (website). Local material: `~/workspace/showduino-review/` (`HANDOVER.md`, `round3/` workstream reports + clones). The local firmware clone `~/workspace/showduino-review/repo` is at main `94af311` (2026-11-30) and is **stale** — GitHub main is authoritative wherever they differ.
