@@ -156,6 +156,12 @@ static void normalizeWebCmd(String &cmd) {
 }
 
 static bool webCommandAllowed(const String &cmd) {
+  // Emergency is a local safety function. No browser command may change its latch.
+  String upper = cmd;
+  upper.trim();
+  upper.toUpperCase();
+  if (upper.startsWith("EMERGENCY:") || upper == "EMERGENCY" ||
+      upper == "PANIC" || upper == "ESTOP" || upper == "E-STOP") return false;
   if(cmd.startsWith("IO:"))return showduinoIoCommandAllowed(cmd.c_str());
   if(cmd.startsWith("AMBIENCE:"))return showduinoAmbienceCommandAllowed(cmd.c_str());
   if (cmd == "SHOW:START" || cmd == "SHOW:RUN" || cmd == "SHOW:PAUSE" ||
@@ -168,18 +174,11 @@ static bool webCommandAllowed(const String &cmd) {
       cmd == "AUDIO:NODE:RESUME" || cmd == "AUDIO:NODE:STATUS" ||
       cmd == "AUDIO:NODE:TEST" || cmd == "AUDIO:NODE:DUCK" ||
       cmd == "AUDIO:NODE:UNDUCK" || cmd == "AUDIO:NODE:INVENTORY" ||
-      cmd == "EMERGENCY:STOP" ||
+      
       cmd == "STATUS:REQUEST" ||
       cmd == "TIME:REQUEST") {
     return true;
   }
-#if !defined(SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR) || SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR
-  // P4 validates the pending request, physical inputs and explicit confirmation.
-  if (cmd == "EMERGENCY:CLEAR" || cmd == "EMERGENCY:CLEAR_CONFIRM" ||
-      cmd == "EMERGENCY:CLEAR_CANCEL") {
-    return true;
-  }
-#endif
   if (cmd.startsWith("TIME:SET:")) {
     String arg = cmd.substring(9);
     arg.trim();

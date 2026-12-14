@@ -108,6 +108,9 @@ function nextRequestId() {
 
 export function postCommand(cmd, options = {}) {
   const value = normalizeShowCommand(cmd);
+  if (/^(?:EMERGENCY(?::|$)|PANIC$|ESTOP$|E-STOP$)/i.test(value)) {
+    return Promise.reject(new Error('Emergency control is local only'));
+  }
   if (!value) {
     return Promise.reject(new Error('missing_cmd'));
   }
@@ -127,7 +130,7 @@ export function postCommand(cmd, options = {}) {
 }
 
 export function postPanic() {
-  return postCommand('EMERGENCY:STOP');
+  return Promise.reject(new Error('Emergency control is local only'));
 }
 
 export function fetchGateway() { return request('/api/gateway'); }
@@ -244,17 +247,6 @@ export function fetchDeployStatus() {
 }
 
 // A successful dispatch is not proof of clearance; the shell follows P4 telemetry.
-export async function postEmergencyClear(confirmClear) {
-  const check = data => {
-    if (isP4Offline(data)) throw new Error('P4 OFFLINE — emergency clearance not confirmed.');
-    if (!data || data.ok === false) throw new Error(data?.replies || data?.error || 'Clear rejected');
-    return data;
-  };
-  check(await postCommand('EMERGENCY:CLEAR'));
-  if (!confirmClear()) {
-    check(await postCommand('EMERGENCY:CLEAR_CANCEL'));
-    return false;
-  }
-  check(await postCommand('EMERGENCY:CLEAR_CONFIRM'));
-  return true;
+export async function postEmergencyClear() {
+  throw new Error('Emergency control is local only');
 }
