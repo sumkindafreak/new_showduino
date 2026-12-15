@@ -1,11 +1,11 @@
 {
-  "buildHash": "3d2d6deaa669",
-  "buildUtc": "2026-12-14T13:59:55Z",
+  "buildHash": "0ba88b77ff75",
+  "buildUtc": "2026-12-15T13:54:33Z",
   "source": "web/showduino-studio + canonical website Studio V4",
   "output": "firmware/s3-comms-controller/ShowduinoS3CommsController/src/web/WebAssets.generated.h",
-  "assetCount": 54,
-  "rawBytes": 1012826,
-  "embeddedBytes": 270180,
+  "assetCount": 55,
+  "rawBytes": 1013181,
+  "embeddedBytes": 270436,
   "bundledModules": [
     "/js/utils.js",
     "/js/router.js",
@@ -29,12 +29,13 @@
   "authoringStudio": {
     "repo": "sumkindafreak/showduino.com",
     "ref": "main",
-    "commit": "06820c8fffb48cf96aacbdb8554bfefb3f3b595f",
+    "commit": "81a184a9147d00dedb0458689fd62f770625035c",
     "route": "/studio/",
-    "assetCount": 51,
-    "rawBytes": 837472,
-    "embeddedBytes": 228364,
+    "assetCount": 52,
+    "rawBytes": 837827,
+    "embeddedBytes": 228619,
     "sourceFiles": [
+      "favicon.svg",
       "css/studio-daw.css",
       "css/studio-inspector.css",
       "css/studio-timeline-mixer.css",
@@ -101,7 +102,7 @@
       "path": "/index.html",
       "mime": "text/html; charset=utf-8",
       "raw": 10661,
-      "embedded": 3465,
+      "embedded": 3466,
       "gzip": true
     },
     {
@@ -121,8 +122,15 @@
     {
       "path": "/studio/index.html",
       "mime": "text/html; charset=utf-8",
-      "raw": 13866,
-      "embedded": 3796,
+      "raw": 13931,
+      "embedded": 3824,
+      "gzip": true
+    },
+    {
+      "path": "/studio/favicon.svg",
+      "mime": "image/svg+xml",
+      "raw": 290,
+      "embedded": 227,
       "gzip": true
     },
     {
