@@ -105,7 +105,7 @@ Generic `POST /api/updates/apply` without `component` still returns 501. P4 / Di
 
 ## Emergency
 
-* The installed P4 GPIO25 input is a normally-open momentary button to ground (active LOW, internal pull-up), as recorded in the 7 December wiring decision. It remains independent of Comms. A disconnected wire reads HIGH and does not assert Emergency. Verify the actual wiring and continuity at commissioning; this input is not a fail-safe safety circuit and cannot substitute for independent appropriately rated hardware protection.
+* The installed P4 GPIO25 input is a normally-open momentary button to ground (active LOW, internal pull-up), as recorded in the [7 December wiring decision](handover/NEXT_ACTIONS.md#13-gpio25-wiring--resolved-2026-12-07-2347-gmt-toby). It remains independent of Comms. A disconnected or cut wire reads HIGH and does not assert Emergency. Verify the actual wiring and continuity at commissioning; this input is not a fail-safe safety circuit and cannot substitute for independent appropriately rated hardware protection.
 * Emergency during CHECK / DOWNLOAD / VERIFY / WRITE: abort, do not boot a partial candidate, state `INTERRUPTED_BY_EMERGENCY`.
 * OTA writes are chunked with `vTaskDelay` so UART / ESP-NOW keep running on the main loop.
 * Wireless nodes may **ASSERT** emergency. They must never **CLEAR**.
