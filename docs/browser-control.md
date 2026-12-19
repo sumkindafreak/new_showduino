@@ -69,11 +69,11 @@ Compatible structured form (Studio maps to `cmd`):
 | `requestId` | recommended | Opaque id; duplicates are not replayed |
 | `source` / `destination` / `priority` / `payload` | no | Accepted and ignored for transport |
 
-Initially supported actions (when P4 implements them): `STATUS:REQUEST`, `SHOW:START`, `SHOW:STOP`, `SHOW:PAUSE`, `SHOW:RESUME`, `EMERGENCY:STOP`, plus other whitelisted commissioning commands (PIXEL/AUDIO/NET/…).
+Initially supported actions (when P4 implements them): `STATUS:REQUEST`, `SHOW:START`, `SHOW:STOP`, `SHOW:PAUSE`, `SHOW:RESUME`, plus other whitelisted commissioning commands (PIXEL/AUDIO/NET/…).
 
 `PRODUCTION:LOAD:<id>` is allowed only after P4 storage validates the id. Unsupported actions return `403` / `lifecycle: rejected`.
 
-Remote **emergency CLEAR** is **not** exposed on the browser surface by default (`SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR=0`). Assert (`EMERGENCY:STOP`) remains available. Clear stays on the Director physical path.
+Emergency activation, clear, confirmation and cancellation are forbidden from every browser, even with a control token. The physical safety inputs and local Director retain their existing authority. Browser STOP is a normal show stop, not an emergency latch.
 
 Optional header when `SHOWDUINO_WEBUI_CONTROL_TOKEN` is defined in `LocalSecrets.h`:
 
