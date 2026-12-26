@@ -5,6 +5,7 @@
 #include "web/CommsWebServer.h"
 #include "status/CommsStatusRgb.h"
 #include "network/CommsGateway.h"
+#include "network/HauntSyncClient.h"
 #include "../BoardConfig.h"
 #include "../../../protocol/showduino_log.h"
 
@@ -17,6 +18,7 @@ static String sUsb;
 static void printHelp() {
   Serial.println("Commands: HELP  STATUS  MAC  PING:P4  RGB:STATUS  RGB:TEST");
   Serial.println("  LOG:LEVEL  LOG:LEVEL:ERROR|WARN|INFO|DEBUG|TRACE");
+  Serial.println("  CLOUD:STATUS  CLOUD:PAIR:<64-hex invitation>  CLOUD:FORGET");
   Serial.println("USB does not inject Stage Engine commands.");
   Serial.println("WebUI SoftAP SSID " SHOWDUINO_WEBUI_AP_SSID "  http://192.168.4.1/");
 }
@@ -96,6 +98,7 @@ static void handleUsbLine(String line) {
     printHelp();
     return;
   }
+  if (hauntSyncUsbCommand(line)) return;
   if (showduino_log_handle_command(line.c_str())) return;
   if (line == "STATUS") {
     printStatus();
