@@ -655,6 +655,10 @@ void page_05_audio_node_create(lv_obj_t *parent, page05_command_fn command_cb) {
   lv_label_set_text(use_label, "USE SELECTED ASSET");
   lv_obj_center(use_label);
   lv_obj_add_event_cb(use_asset, asset_picker_changed, LV_EVENT_CLICKED, nullptr);
+  /* Audit D-03: PREV/NEXT were declared, enabled/disabled and handled, but
+   * never created - assets past the first screen were unreachable. */
+  s.btn_inv_prev = make_btn(s.select, "< PREV", 20, 192, 232, 44, PAGE05_CMD_INV_PREV, false);
+  s.btn_inv_next = make_btn(s.select, "NEXT >", 268, 192, 232, 44, PAGE05_CMD_INV_NEXT, false);
   s.btn_inv_refresh = make_btn(s.select, "REFRESH", 20, selectFooterY, 232, 44, PAGE05_CMD_INV_REFRESH, false);
   s.select_close = make_btn(s.select, "CLOSE", 268, selectFooterY, 232, 44, PAGE05_CMD_CLOSE, false);
 
