@@ -104,6 +104,13 @@ unsigned long bootMs = 0;
 
 uint8_t linkState = LINK_SEARCHING;
 bool emergencyLocked = false;
+/* Audit D-04: a Director E-STOP is only "confirmed" when Stage says so
+ * (ACK:EMERGENCY:STOP or STATE:EMERGENCY:ACTIVE). Until then the local
+ * latch is held and shown as unconfirmed; we retry while the link is
+ * down and reconcile from the Stage snapshot when it returns. Clearing
+ * still needs the healthy loop + two-stage confirmation. No local clear. */
+bool emergencyStopUnconfirmed = false;
+unsigned long lastEmergencyStopRetryMs = 0;
 bool espNowReady = false;
 bool linkLostLogged = false;
 bool syncRequested = false;
@@ -404,6 +411,18 @@ void handleStageLine(String line) {
   // Any valid Stage reply proves the link is alive (reconnects from DISCONNECTED).
   applyLinkState(LINK_READY);
 
+  if (line == "ACK:EMERGENCY:STOP" ||
+      line == SHOWDUINO_LEGACY_STATUS_ELOCKED ||
+      line == String(SHOWDUINO_WIRE_STATE_EMERGENCY_PREFIX) + SHOWDUINO_WIRE_EMERGENCY_ACTIVE) {
+    if (emergencyStopUnconfirmed) {
+      emergencyStopUnconfirmed = false;
+      ui.appendLog("STOP confirmed by Stage");
+      ui.pushOperatorEvent("STOP confirmed by Stage");
+    }
+    gDirectorEmergencyScreen.setStopConfirmation(
+        DirectorEmergencyScreen::StopConfirmation::Confirmed);
+  }
+
   /* HELLO / sendCapabilities tokens. TIME:READY|UNSYNCED must not be treated as SUE clock. */
   if (line == "TIME:READY" || line == "TIME:UNSYNCED") {
     ui.applyStageCapabilityLine(line.c_str());
@@ -532,6 +551,7 @@ void handleStageLine(String line) {
       onEmergencyActivatedDirectorUx();
     }
     if (!nowLocked) emergencyClearFlow.cancel();
+    if (!nowLocked) emergencyStopUnconfirmed = false;
     emergencyLocked = nowLocked;
     ui.markEmergencyStateFromStage();
     ui.setEmergencyLocked(emergencyLocked);
@@ -676,6 +696,7 @@ void handleStageLine(String line) {
   }
   if (line == SHOWDUINO_LEGACY_STATUS_ECLEARED) {
     emergencyClearFlow.cancel();
+    emergencyStopUnconfirmed = false;
     emergencyLocked = false;
     ui.markEmergencyStateFromStage();
     ui.setEmergencyLocked(false);
@@ -856,6 +877,16 @@ bool sendToStage(const String &command) {
     if (!emergencyLocked) onEmergencyActivatedDirectorUx();
     emergencyLocked = true;
     ui.setEmergencyLocked(true);
+    /* Held locally until Stage confirms. Never claim a Stage emergency
+     * the P4 has not acknowledged (audit D-04). */
+    emergencyStopUnconfirmed = true;
+    lastEmergencyStopRetryMs = millis();
+    gDirectorEmergencyScreen.setStopConfirmation(
+        DirectorEmergencyScreen::StopConfirmation::Unconfirmed);
+    if (!sent) {
+      ui.appendLog("STOP not sent - Stage link down, emergency held locally");
+      ui.pushOperatorEvent("STOP NOT confirmed - Stage link down");
+    }
   } else if (command == SHOWDUINO_LEGACY_EMERGENCY_CLEAR) {
     Serial.println("[E-Stop] TX EMERGENCY:CLEAR request to Stage");
   } else if (command == SHOWDUINO_LEGACY_EMERGENCY_CLEAR_CONFIRM) {
@@ -1795,6 +1826,15 @@ void loop() {
   // Service incoming state and heartbeats before display rendering.
   readEspNowReplies();
   readStageSerial();
+  /* D-04: retry an unconfirmed STOP while the link is down. EMERGENCY:STOP
+   * is idempotent on the P4 (already-latched is recorded, outputs unchanged).
+   * Once Stage replies, snapshot reconciliation decides - we do not fight a
+   * Stage-authoritative clear by re-asserting from here. */
+  if (emergencyStopUnconfirmed && emergencyLocked &&
+      linkState != LINK_READY &&
+      (unsigned long)(millis() - lastEmergencyStopRetryMs) >= 2000UL) {
+    sendToStage(SHOWDUINO_LEGACY_EMERGENCY_STOP);
+  }
   sendHeartbeatIfDue();
   sendHelloIfNeeded();
   ui.serviceNodeUpdates();

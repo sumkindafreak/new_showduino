@@ -48,7 +48,7 @@ int main() {
   expect(s.online == 2 && s.offline == 1, "multiple stations counted");
   expect(s.safety_fault == 1, "offline station is safety fault");
   expect(s.global_emergency == 0, "offline is not global emergency");
-  expect(strstr(s.warning, "SAFETY NODE FAULT") != NULL, "warning text");
+  expect(strstr(s.warning, "EMERGENCY STATION OFFLINE") != NULL, "warning text");
   expect(showduino_emergency_desk_has_clear_control(&s) == 0, "still no CLEAR");
   expect(strstr(s.strip, "2 / 3") != NULL, "strip shows 2 / 3 ONLINE");
 

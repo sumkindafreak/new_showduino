@@ -47,6 +47,10 @@ public:
   void noteClearRejected(uint32_t nowMs);
   void noteClearCancelled();
   void noteClearFailed();
+  /** STOP delivery proof (audit D-04): confirmed only when Stage says so. */
+  enum class StopConfirmation : uint8_t { Unknown = 0, Unconfirmed, Confirmed };
+  void setStopConfirmation(StopConfirmation state);
+  StopConfirmation stopConfirmation() const { return stopConfirmation_; }
 
   bool isVisible() const { return visible_ && root_ != nullptr; }
   bool isAwaitingStage() const { return awaitingStage_; }
@@ -80,6 +84,7 @@ private:
   bool physicalAsserted_ = false;
   bool awaitingStage_ = false;
   bool clearFailed_ = false;
+  StopConfirmation stopConfirmation_ = StopConfirmation::Unknown;
   uint8_t linkState_ = LINK_SEARCHING;
   uint32_t shownMs_ = 0;
   uint32_t activeSinceMs_ = 0;

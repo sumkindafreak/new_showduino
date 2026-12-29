@@ -3733,7 +3733,7 @@ private:
       if (persistentBannerLabel) {
         lv_label_set_text(persistentBannerLabel,
                           estopSheet_.warning[0] ? estopSheet_.warning
-                          : "SAFETY NODE FAULT  EMERGENCY STATION OFFLINE");
+                          : "WARNING: EMERGENCY STATION OFFLINE - LOOKS LIKE WE HAVE ISSUES");
         lv_obj_set_style_text_color(persistentBannerLabel,
                                     lv_color_hex(ShowduinoPalette::Warn), 0);
       }

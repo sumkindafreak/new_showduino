@@ -114,10 +114,10 @@ static inline void showduino_emergency_desk_rebuild(ShowduinoEmergencyDirectorSh
   }
   if (s->safety_fault && !s->global_emergency) {
     snprintf(s->warning, sizeof(s->warning),
-             "SAFETY NODE FAULT  %u EMERGENCY STATION OFFLINE",
+             "WARNING: EMERGENCY STATION OFFLINE (%u) - LOOKS LIKE ISSUES",
              (unsigned)s->offline);
     snprintf(s->banner, sizeof(s->banner),
-             "Offline Emergency Node is a safety-station fault, not global emergency.");
+             "Station offline is a warning, not an emergency latch (until testing is complete). A physical press still latches.");
   } else if (s->global_emergency) {
     s->warning[0] = 0;
     strncpy(s->banner, "Global emergency is shown on the emergency screen, not this sheet.",

@@ -1510,6 +1510,8 @@ static void dispatchCommand(const String &command) {
     triggerEmergency(sCmdSource == CommandSource::LocalUsb
                          ? EmergencySource::LocalUsb
                          : EmergencySource::Remote);
+    /* Delivery proof for the Director (audit D-04), incl. already-latched. */
+    sendCommandReply("ACK:EMERGENCY:STOP");
     return;
   }
 
@@ -1519,6 +1521,8 @@ static void dispatchCommand(const String &command) {
     triggerEmergency(sCmdSource == CommandSource::LocalUsb
                          ? EmergencySource::LocalUsb
                          : EmergencySource::Remote);
+    /* Delivery proof for the Director (audit D-04), incl. already-latched. */
+    sendCommandReply("ACK:EMERGENCY:STOP");
     return;
   }
 
