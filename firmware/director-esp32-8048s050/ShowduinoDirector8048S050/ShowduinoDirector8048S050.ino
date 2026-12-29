@@ -408,8 +408,35 @@ void handleStageLine(String line) {
   linkLostLogged = false;
   ui.noteStageReply(lastStageReplyMs);
 
-  // Any valid Stage reply proves the link is alive (reconnects from DISCONNECTED).
-  applyLinkState(LINK_READY);
+  /* Link proof: only a recognisable Stage line promotes the link to READY.
+   * Garbage on the wire used to count as a healthy link (audit). */
+  {
+    static const char *kStagePrefixes[] = {
+      "SHOWDUINO", "FW:", "PROTO:", "READY", "STATE:", "SHOW:", "TIME:",
+      "OK:", "ACK:", "ERR:", "AUDIO", "AMBIENCE:", "NODE", "ESTOP",
+      "EMERGENCY:", "SNAPSHOT:", "BOOT:", "DMX:", "PIXELS:", "ETHERNET:",
+      "E131:", "IO:", "SD:", "LAMP", "MOSFET", "PLUGIN:", "DESK:",
+      "UNSUPPORTED:", "REJECTED:", "STATUS:", "HEARTBEAT", "INPUTS:",
+      "PRODUCTION:", "UPDATE:", "RELAY", "ACCEPTED:", "FAILED:",
+      "DIRECTOR:", "NET:", "PIXEL", "STORAGE:", "COMMS", "GATEWAY",
+      "SUE", "WIFI", "DIAG:", "CUE", "TL:", "WEB", "OTA",
+    };
+    bool recognised = false;
+    for (const char *prefix : kStagePrefixes) {
+      if (line.startsWith(prefix)) { recognised = true; break; }
+    }
+    if (recognised) {
+      applyLinkState(LINK_READY);
+    } else {
+      ui.appendLog("Ignored unrecognised Stage line: " + line);
+      return;
+    }
+  }
+
+  if (line.startsWith("PROTO:") && line != "PROTO:1") {
+    ui.appendLog("Stage protocol mismatch: " + line + " (Director speaks PROTO:1)");
+    ui.showOperatorNotice("Stage protocol mismatch - update firmware");
+  }
 
   if (line == "ACK:EMERGENCY:STOP" ||
       line == SHOWDUINO_LEGACY_STATUS_ELOCKED ||
@@ -760,6 +787,7 @@ void handleStageLine(String line) {
       if (unknownBurst > 1) {
         ui.appendLog(String("Stage unknown-command burst x") + String(unknownBurst));
       }
+      ui.showOperatorNotice("Stage did not understand that command");
       unknownBurst = 0;
     }
     return;
@@ -816,10 +844,34 @@ void handleStageLine(String line) {
   /* Do NOT treat ACK:RELAY / OK:RELAY as confirmed Stage 3 state.
      Confirmed display comes only from STATE:RELAY. */
 
+  /* Visible rejections (correspondence audit): a refused command must say
+   * so on screen in plain English, not just in the log. */
+  {
+    const char *notice = nullptr;
+    if (line.startsWith("SHOW:") && line.indexOf(":REJECTED") > 0)
+      notice = "Stage refused that show command - see log for reason";
+    else if (line.startsWith("REJECTED:SHOW:"))
+      notice = "Stage refused that show command - see log for reason";
+    else if (line.startsWith("SHOW:FAILED"))
+      notice = "Show failed on Stage - see log for reason";
+    else if (line.startsWith("AUDIO:NODE:REJECTED") ||
+             line.startsWith("ERR:AUDIO:NODE:") ||
+             line.startsWith("REJECTED:AUDIO:NODE:"))
+      notice = "Audio Node refused that command - see log for reason";
+    else if (line.startsWith("AUDIO:EXEC:UNVERIFIED"))
+      notice = "Audio cue not verified by the Audio Node";
+    else if (line.startsWith("UNSUPPORTED:"))
+      notice = "Stage does not support that command";
+    if (notice) {
+      ui.appendLog("Stage reply: " + line);
+      ui.showOperatorNotice(notice);
+    }
+  }
+
   if (line.startsWith(SHOWDUINO_WIRE_UNSUPPORTED_PREFIX) ||
       line.startsWith(SHOWDUINO_WIRE_NOT_IMPLEMENTED_PREFIX) ||
       line.startsWith(SHOWDUINO_WIRE_NODE_UNAVAILABLE_PREFIX)) {
-    /* Log only - honest failure paths */
+    /* Also logged above / in operator log - honest failure paths */
   }
 
   if (!isQuietLinkTraffic(line)) {
@@ -1448,6 +1500,7 @@ void handleUiCommand(const String &command) {
   }
   if (command.startsWith("AUDIO:") &&
       !command.startsWith("AUDIO:NODE:") &&
+      !command.startsWith("AUDIO:SYSTEM:VOLUME") &&
       command != "AUDIO:LOCAL:STOP" && command != "AUDIO:STOP" &&
       !command.startsWith("AUDIO:LOCAL:PLAY:") &&
       !command.startsWith("AUDIO:PLAY:")) {

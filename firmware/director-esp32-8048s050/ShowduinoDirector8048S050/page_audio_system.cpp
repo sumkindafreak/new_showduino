@@ -44,6 +44,8 @@ static unsigned s_file_count=0;
 static bool s_scanning=false;
 static uint32_t s_scan_deadline=0;
 static lv_timer_t *s_scan_timer=nullptr;
+static uint32_t s_volume_deadline=0; /* 0 = not awaiting a P4 volume reply */
+static lv_obj_t *s_system_volume=nullptr,*s_system_volume_status=nullptr;
 static void picker_selected(lv_event_t *e);
 static void request_file(unsigned index){
   s_scan_deadline=millis()+5000;
@@ -79,6 +81,12 @@ static void update_ambience(){
   }
 }
 static void scan_watchdog(lv_timer_t *){
+  if(s_volume_deadline&&(int32_t)(millis()-s_volume_deadline)>=0){
+    s_volume_deadline=0;
+    if(s_system_volume_status)
+      lv_label_set_text(s_system_volume_status,
+        "System volume: no reply from P4. Check Stage link, then Refresh.");
+  }
   if(s_scanning&&(int32_t)(millis()-s_scan_deadline)>=0){
     s_scanning=false;
     strncpy(s_ambience_report,"P4 file-list timeout. Choose file to retry.",sizeof(s_ambience_report)-1);
@@ -129,16 +137,17 @@ static void ambience_event(lv_event_t *e){
 }
 
 
-static lv_obj_t *s_system_volume=nullptr,*s_system_volume_status=nullptr;
 static void system_volume_event(lv_event_t *e) {
   if (lv_event_get_code(e)!=LV_EVENT_RELEASED) return;
   char command[48];
   snprintf(command,sizeof(command),"AUDIO:SYSTEM:VOLUME:%d",(int)lv_slider_get_value(s_system_volume));
   lv_label_set_text(s_system_volume_status,"Saving system volume - awaiting P4");
+  s_volume_deadline=millis()+5000;
   if(s_cb)s_cb(command);
 }
 void page_audio_system_apply_system_volume(const char *line) {
   if(!line || !s_system_volume_status)return;
+  s_volume_deadline=0;
   if(!strncmp(line,"AUDIO:SYSTEM:VOLUME:",20)) {
     char *end=nullptr;long value=strtol(line+20,&end,10);
     if(end==line+20 || *end || value<0 || value>100)return;
@@ -163,6 +172,11 @@ static void back_event(lv_event_t *e) {
 static void action_event(lv_event_t *e) {
   if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
   const char *cmd = (const char *)lv_obj_get_user_data(lv_event_get_target_obj(e));
+  if (cmd && !strcmp(cmd,"AUDIO:SYSTEM:VOLUME?")) {
+    s_volume_deadline=millis()+5000;
+    if(s_system_volume_status)
+      lv_label_set_text(s_system_volume_status,"System volume: asking P4...");
+  }
   if (cmd) emit(cmd);
 }
 
@@ -328,6 +342,7 @@ void page_audio_system_create(lv_obj_t *parent, page_audio_system_command_fn com
 
   page_audio_system_apply_theme();
   s_active = true;
+  s_volume_deadline=millis()+5000;
   emit("AUDIO:SYSTEM:VOLUME?");
 }
 
@@ -346,6 +361,7 @@ void page_audio_system_destroy(void) {
   if(s_scan_timer){lv_timer_delete(s_scan_timer);s_scan_timer=nullptr;}
   for(auto &control:s_ambience_controls)control=nullptr;
   s_system_volume=s_system_volume_status=nullptr;
+  s_volume_deadline=0;
   s_cb = nullptr;
   s_active = false;
 }

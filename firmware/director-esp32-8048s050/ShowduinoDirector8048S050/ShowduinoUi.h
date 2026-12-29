@@ -715,6 +715,11 @@ public:
       lv_obj_set_style_bg_opa(persistentBannerRoot, flashOn ? LV_OPA_COVER : LV_OPA_80, 0);
     }
 
+    if (operatorNoticeRoot &&
+        !lv_obj_has_flag(operatorNoticeRoot, LV_OBJ_FLAG_HIDDEN) &&
+        (long)(nowMs - operatorNoticeUntilMs) >= 0) {
+      lv_obj_add_flag(operatorNoticeRoot, LV_OBJ_FLAG_HIDDEN);
+    }
     gDirectorEmergencyScreen.tick(nowMs, linkState);
     emergencyOverlayVisible = gDirectorEmergencyScreen.isVisible();
     directorTouchCalTick(nowMs);
@@ -941,6 +946,40 @@ public:
     if (eventLogCount < OPERATOR_EVENT_LOG_MAX) eventLogCount++;
 
     refreshLogsDisplay();
+  }
+
+  /* Visible plain-English notice (audit: rejections were log-only, so the
+   * operator pressed a button and saw nothing). Sits above the dock, never
+   * covers BACK or E-STOP, auto-hides. Palette colours only. */
+  void showOperatorNotice(const char *msg) {
+    if (!msg || !msg[0]) return;
+    pushOperatorEvent(msg);
+    if (!operatorNoticeRoot) {
+      operatorNoticeRoot = lv_obj_create(lv_layer_top());
+      lv_obj_remove_style_all(operatorNoticeRoot);
+      lv_obj_set_size(operatorNoticeRoot, SCREEN_WIDTH - 32, 40);
+      lv_obj_set_pos(operatorNoticeRoot, 16, OS_DOCK_Y - 48);
+      lv_obj_set_style_bg_color(operatorNoticeRoot,
+                                lv_color_hex(ShowduinoPalette::DangerPanel), 0);
+      lv_obj_set_style_bg_opa(operatorNoticeRoot, LV_OPA_COVER, 0);
+      lv_obj_set_style_border_width(operatorNoticeRoot, 2, 0);
+      lv_obj_set_style_border_color(operatorNoticeRoot,
+                                    lv_color_hex(ShowduinoPalette::Warn), 0);
+      lv_obj_set_style_radius(operatorNoticeRoot, OS_PANEL_RADIUS, 0);
+      lv_obj_clear_flag(operatorNoticeRoot, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_clear_flag(operatorNoticeRoot, LV_OBJ_FLAG_SCROLLABLE);
+      operatorNoticeLabel = lv_label_create(operatorNoticeRoot);
+      lv_obj_set_width(operatorNoticeLabel, SCREEN_WIDTH - 64);
+      lv_label_set_long_mode(operatorNoticeLabel, LV_LABEL_LONG_CLIP);
+      lv_obj_set_style_text_color(operatorNoticeLabel,
+                                  lv_color_hex(ShowduinoPalette::Text), 0);
+      lv_obj_set_style_text_font(operatorNoticeLabel, &lv_font_montserrat_14, 0);
+      lv_obj_center(operatorNoticeLabel);
+    }
+    lv_label_set_text(operatorNoticeLabel, msg);
+    lv_obj_clear_flag(operatorNoticeRoot, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(operatorNoticeRoot);
+    operatorNoticeUntilMs = millis() + 6000UL;
   }
 
   static const char *logSeverityTag(const char *msg) {
@@ -2371,6 +2410,9 @@ private:
 
   lv_obj_t *persistentBannerRoot = nullptr;
   lv_obj_t *persistentBannerLabel = nullptr;
+  lv_obj_t *operatorNoticeRoot = nullptr;
+  lv_obj_t *operatorNoticeLabel = nullptr;
+  unsigned long operatorNoticeUntilMs = 0;
   lv_obj_t *abortConfirmRoot = nullptr;
   lv_obj_t *completeOverlayRoot = nullptr;
   lv_obj_t *completeDetailLabel = nullptr;
@@ -3310,6 +3352,11 @@ private:
       outbound = "UI:SHOW:REFRESH";
     } else if (command == "AUDIO:LOCAL:STOP" || command == "AUDIO:STOP") {
       outbound = "AUDIO:LOCAL:STOP";
+    } else if (command.startsWith("AUDIO:SYSTEM:VOLUME")) {
+      /* Audit D-02: P4 system volume must reach Stage. The generic AUDIO:*
+       * drop below was swallowing AUDIO:SYSTEM:VOLUME? / VOLUME:<n>, so the
+       * slider waited forever for a reply to a question never asked. */
+      outbound = command;
     } else if (command.startsWith("AUDIO:")) {
       return;
     } else if (command == "EMERGENCY:STOP") {
