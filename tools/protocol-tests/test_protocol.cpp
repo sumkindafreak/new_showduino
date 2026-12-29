@@ -17,6 +17,7 @@
 #include "showduino_pixel_defaults.h"
 #include "showduino_protocol_version.h"
 #include "showduino_desk_packet.h"
+#include "showduino_desk_dedup.h"
 #include "showduino_node_packet.h"
 #include "showduino_validation.h"
 #include "showduino_legacy_strings.h"
@@ -367,6 +368,27 @@ int main() {
   expect_eq_int(showduino_pixel_boot_count(10, 512), 10, "ten remains ten");
   expect_eq_int(showduino_pixel_boot_count(100, 512), 100, "larger commissioned line retained");
   expect_eq_int(showduino_pixel_boot_count(513, 512), 10, "invalid saved count falls back");
+
+  /* ---- desk dedup ---- */
+  {
+    ShowduinoDeskDedup dd; showduino_desk_dedup_init(&dd);
+    const uint8_t macA[6] = {1,2,3,4,5,6};
+    const uint8_t macB[6] = {1,2,3,4,5,7};
+    ShowduinoDeskPacket pkt;
+    showduino_desk_packet_init(&pkt, 42, 1000);
+    showduino_desk_set_command(&pkt, "SHOW:START");
+    expect(!showduino_desk_is_duplicate(&dd, macA, &pkt, 5000), "dedup first packet accepted");
+    expect(showduino_desk_is_duplicate(&dd, macA, &pkt, 5100), "dedup exact retry dropped");
+    expect(!showduino_desk_is_duplicate(&dd, macB, &pkt, 5200), "dedup other sender accepted");
+    showduino_desk_set_command(&pkt, "SHOW:STOP");
+    expect(!showduino_desk_is_duplicate(&dd, macB, &pkt, 5300), "dedup same seq new command accepted");
+    pkt.sentMillis = 2000;
+    expect(!showduino_desk_is_duplicate(&dd, macB, &pkt, 5400), "dedup reboot sentMillis accepted");
+    expect(showduino_desk_is_duplicate(&dd, macB, &pkt, 5500), "dedup retry after reboot dropped");
+    expect(!showduino_desk_is_duplicate(&dd, macB, &pkt, 5500 + SHOWDUINO_DESK_DEDUP_WINDOW_MS + 1),
+           "dedup after window accepted");
+  }
+
   if (g_failures == 0) {
     std::printf("All tests passed.\n");
     return 0;

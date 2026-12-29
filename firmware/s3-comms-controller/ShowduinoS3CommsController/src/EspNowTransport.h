@@ -34,6 +34,8 @@ void espNowTransportLampNodeMac(uint8_t out[6]);
 uint32_t espNowTransportRxCount();
 uint32_t espNowTransportTxCount();
 uint32_t espNowTransportRejectedCount();
+uint32_t espNowTransportDuplicateDroppedCount();
+uint32_t espNowTransportForeignDroppedCount();
 uint32_t espNowTransportLastDirectorMs();
 uint32_t espNowTransportLastAudioNodeMs();
 uint32_t espNowTransportLastLampNodeMs();
