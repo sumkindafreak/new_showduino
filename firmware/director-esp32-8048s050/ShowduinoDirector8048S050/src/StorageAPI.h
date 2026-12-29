@@ -49,7 +49,10 @@ public:
     }
 
     sd.setStage(StorageBootStage::LoadDirectorConfig, "Loading Director configuration");
-    configMgr.load(config);
+    if (!configMgr.load(config)) {
+      Serial.println("[Storage] director.json load FAILED - running on defaults, NOT saved");
+      sd.markSaveState(SaveUiState::SaveError);
+    }
     yield();
 
     sd.setStage(StorageBootStage::LoadAssetManifest, "Loading UI assets");
@@ -83,7 +86,7 @@ public:
 
     if (pendingCrashReport && sd.getStatus().mounted && !recoveryMode) {
       pendingCrashReport = false;
-      recovery.writeCrashReport(sd, config.lastPage, config.lastShow, lastCommand);
+      recovery.writeCrashReport(sd, "", config.lastShow, lastCommand);
       yield();
     }
 
@@ -181,11 +184,27 @@ public:
     if (!config.autoSave) return;
     unsigned long delayMs = constrain((unsigned long)config.saveIntervalSeconds * 1000UL,
                                       STORAGE_AUTOSAVE_MIN_MS, STORAGE_AUTOSAVE_MAX_MS);
-    if (configMgr.isDirty() && configMgr.dirtyAgeMs() >= delayMs) saveAllConfiguration();
+    /* Back off after a failed save instead of hammering a missing/read-only
+     * SD card every maintenance tick. */
+    static unsigned long lastAttemptMs = 0;
+    static bool lastFailed = false;
+    if (lastFailed && (millis() - lastAttemptMs) < 5000UL) return;
+    bool attempted = false;
+    bool ok = true;
+    if (configMgr.isDirty() && configMgr.dirtyAgeMs() >= delayMs) {
+      attempted = true;
+      ok = saveAllConfiguration() && ok;
+    }
     if (shows.isDirty() && configMgr.dirtyAgeMs() >= delayMs) {
-      if (shows.hasActiveShow()) shows.saveShow(shows.activeShow());
-      else shows.saveIndex();
-      sd.markSaveState(SaveUiState::Saved);
+      attempted = true;
+      bool showOk = shows.hasActiveShow() ? shows.saveShow(shows.activeShow())
+                                          : shows.saveIndex();
+      ok = showOk && ok;
+      sd.markSaveState(ok ? SaveUiState::Saved : SaveUiState::SaveError);
+    }
+    if (attempted) {
+      lastAttemptMs = millis();
+      lastFailed = !ok;
     }
   }
 

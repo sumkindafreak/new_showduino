@@ -34,7 +34,6 @@ static const char *const kConfigFiles[] = {
   PATH_E131_CONFIG,
   PATH_PLUGIN_BUS_CONFIG,
   PATH_PIXELS_CONFIG,
-  PATH_DIRECTOR_CONFIG,
   nullptr
 };
 

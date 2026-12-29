@@ -32,16 +32,15 @@ struct StagePixelsConfig {
   char defaultState[8] = "off";
 };
 
-struct StageDirectorConfig {
-  uint8_t formatVersion = 1;
-  uint16_t statusPublishMs = 1000;
-};
+/* No P4-side Director config: Director settings live on the Director SD
+ * card and are written only by the Director. The former P4
+ * config/director.json (statusPublishMs) had no consumer and was removed
+ * 2026-12-29; an existing file on a bench SD is a harmless orphan. */
 
 void stageConfigBegin();
 const StageSystemConfig &stageConfigSystem();
 const StageE131Persist &stageConfigE131();
 const StagePixelsConfig &stageConfigPixels();
-const StageDirectorConfig &stageConfigDirector();
 bool stageConfigSaveSystem();
 bool stageConfigSaveE131();
 bool stageConfigSavePixels();
