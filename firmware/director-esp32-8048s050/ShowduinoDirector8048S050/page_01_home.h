@@ -12,7 +12,7 @@
  *
  * Hierarchy (approved production UI):
  *   RUN SHOW hero -> Productions -> Nodes / Settings / Diagnostics
- *   Cue Library remains a placeholder; Outputs opens the MOSFET desk.
+ *   Cue Library is a wired overlay; Outputs opens the MOSFET desk.
  */
 
 #ifdef __cplusplus

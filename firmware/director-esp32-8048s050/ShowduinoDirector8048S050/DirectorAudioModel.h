@@ -36,8 +36,8 @@ struct DeskLocalAudio {
     memset(assetName, 0, sizeof(assetName));
     memset(outputName, 0, sizeof(outputName));
     memset(lastError, 0, sizeof(lastError));
-    strncpy(outputName, "IAN / P4 AUDIO 1", sizeof(outputName) - 1);
-    strncpy(assetName, "NOT AVAILABLE", sizeof(assetName) - 1);
+    strncpy(outputName, "NOT REPORTED", sizeof(outputName) - 1);
+    strncpy(assetName, "NOT REPORTED", sizeof(assetName) - 1);
   }
 };
 
@@ -63,7 +63,7 @@ struct DeskRemoteAudioNode {
     memset(assetName, 0, sizeof(assetName));
     memset(zoneName, 0, sizeof(zoneName));
     memset(lastCmdId, 0, sizeof(lastCmdId));
-    strncpy(assetName, "NOT AVAILABLE", sizeof(assetName) - 1);
+    strncpy(assetName, "NOT REPORTED", sizeof(assetName) - 1);
   }
 };
 
@@ -92,25 +92,14 @@ struct DeskAudioModel {
   DeskAudioRouteRow routes[8];
   DeskAudioCommandStatus recentCmds[6];
 
-  void resetPlaceholders() {
+  /* Honest no-data state: nothing here is invented. Sections stay
+   * NOT REPORTED until Stage/node reports feed this model. */
+  void resetToNoData() {
     local = DeskLocalAudio();
     nodeCount = 0;
     for (uint8_t i = 0; i < SHOWDUINO_AUDIO_NODE_MAX; i++) nodes[i] = DeskRemoteAudioNode();
     for (uint8_t i = 0; i < 8; i++) routes[i] = DeskAudioRouteRow();
     for (uint8_t i = 0; i < 6; i++) recentCmds[i] = DeskAudioCommandStatus();
-
-    routes[0].used = true;
-    strncpy(routes[0].zone, "MAIN PA", sizeof(routes[0].zone) - 1);
-    strncpy(routes[0].target, "P4 LOCAL OUTPUT", sizeof(routes[0].target) - 1);
-    routes[1].used = true;
-    strncpy(routes[1].zone, "FOYER", sizeof(routes[1].zone) - 1);
-    strncpy(routes[1].target, "AUDIO NODE (unassigned)", sizeof(routes[1].target) - 1);
-    routes[2].used = true;
-    strncpy(routes[2].zone, "CORRIDOR", sizeof(routes[2].zone) - 1);
-    strncpy(routes[2].target, "AUDIO NODE (unassigned)", sizeof(routes[2].target) - 1);
-    routes[3].used = true;
-    strncpy(routes[3].zone, "CREATURE FX", sizeof(routes[3].zone) - 1);
-    strncpy(routes[3].target, "AUDIO NODE (unassigned)", sizeof(routes[3].target) - 1);
   }
 
   uint8_t onlineNodeCount() const {

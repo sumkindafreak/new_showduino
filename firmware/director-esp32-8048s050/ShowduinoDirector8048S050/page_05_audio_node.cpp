@@ -339,25 +339,28 @@ static void paint() {
     char body[360];
     snprintf(body, sizeof(body),
              "Type        AUDIO\n"
-             "Name        Audio Node\n"
+             "Name        %s\n"
              "MAC         %s\n"
              "Firmware    %s\n"
-             "Protocol    1.2\n"
-             "Codec       ES8388 %s\n"
+             "Protocol    NOT REPORTED\n"
+             "Codec       %s %s\n"
              "Storage     %s\n"
              "State       %s\n"
              "Asset       %s\n"
              "Volume      %u%%\n"
              "Capabilities %s\n"
              "Fault       %s",
-             s_model.mac[0] ? s_model.mac : "-",
-             s_model.firmware[0] ? s_model.firmware : "-",
-             !strcmp(s_model.codecHealth, "FLT") ? "FAULT" : "READY",
+             s_model.seen ? "Audio Node (reported)" : "NOT REPORTED",
+             s_model.mac[0] ? s_model.mac : "NOT REPORTED",
+             s_model.firmware[0] ? s_model.firmware : "NOT REPORTED",
+             s_model.codec[0] ? s_model.codec : "NOT REPORTED",
+             !strcmp(s_model.codecHealth, "FLT") ? "FAULT"
+             : (s_model.codecHealth[0] ? s_model.codecHealth : ""),
              director_audio_storage_text(s_model.storage),
              playWord,
              s_model.asset[0] ? s_model.asset : "-",
              (unsigned)s_model.volume,
-             s_model.caps[0] ? s_model.caps : "WAV,PLAY,LOOP,STOP,VOL,PAUSE",
+             s_model.caps[0] ? s_model.caps : "NOT REPORTED",
              s_model.lastErrorText[0] ? s_model.lastErrorText : "-");
     lv_label_set_text(s.details_body, body);
   }
@@ -727,9 +730,7 @@ void page_05_audio_node_apply_theme(void) {
 void page_05_audio_node_set_model(const DirectorAudioNodeControl *model) {
   if (!model) return;
   s_model = *model;
-  if (!s_model.selectedAsset[0]) {
-    strncpy(s_model.selectedAsset, "system-test.wav", sizeof(s_model.selectedAsset) - 1);
-  }
+  /* No invented default asset: PLAY/LOOP require a real selection. */
   paint();
 }
 
@@ -822,5 +823,5 @@ void page_05_audio_node_apply_ambience_line(const char *line) {
 uint8_t page_05_audio_node_ambience_volume(void) { return s_amb_volume; }
 
 const char *page_05_audio_node_selected_asset(void) {
-  return s_model.selectedAsset[0] ? s_model.selectedAsset : "system-test.wav";
+  return s_model.selectedAsset;
 }

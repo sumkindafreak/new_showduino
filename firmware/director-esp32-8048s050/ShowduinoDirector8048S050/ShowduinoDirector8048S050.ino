@@ -479,7 +479,7 @@ void handleStageLine(String line) {
   }
 
   if (line == SHOWDUINO_LEGACY_DIRECTOR_LOCATE) {
-    directorLocateOnCommand(millis());
+    directorLocateOnCommand(millis(), emergencyLocked);
     ui.appendLog("Director locate");
     ui.pushOperatorEvent("Director locate");
   }
@@ -1164,30 +1164,6 @@ void handleUiCommand(const String &command) {
     return;
   }
 
-  if (command == "UI:ESTOP:RESUME") {
-    sendToStage("SHOW:RESUME");
-    ui.pushOperatorEvent("Requested SHOW:RESUME (await Stage confirmation)");
-    logEvent(LogLevel::Event, LogCategory::Emergency, "E-Stop", "Show Resume requested");
-    return;
-  }
-  if (command == "UI:ESTOP:ABORT") {
-    // ABORT leaves the emergency latched; clearance uses the dedicated control.
-    sendToStage(SHOWDUINO_LEGACY_SHOW_STOP);
-    sendToStage(SHOWDUINO_LEGACY_STOP_ALL);
-    ui.pushOperatorEvent("Abort: STOP sent - emergency remains latched");
-    logEvent(LogLevel::Event, LogCategory::Emergency, "E-Stop", "Abort STOP; emergency remains latched");
-    gStorage.endShowLog("aborted");
-    return;
-  }
-  if (command == "UI:ESTOP:DIAG") {
-    logEvent(LogLevel::Event, LogCategory::Emergency, "E-Stop", "Diagnostics viewed");
-    return;
-  }
-  if (command == "UI:ESTOP:ACK") {
-    logEvent(LogLevel::Event, LogCategory::Emergency, "E-Stop", "Operator Acknowledged");
-    return;
-  }
-
   if (command == "UI:NET:RETRY" || command == "UI:NET:SCAN") {
     requestLinkRetry();
     return;
@@ -1302,6 +1278,26 @@ void handleUiCommand(const String &command) {
     return;
   }
 
+  if (command == "SETTINGS:BRIGHTNESS:CYCLE") {
+    static const uint8_t kBri[] = {64, 128, 192, 255};
+    DirectorConfig &cfg = gStorage.getConfig();
+    uint8_t idx = 3;
+    for (uint8_t i = 0; i < sizeof(kBri); i++) {
+      if (kBri[i] == cfg.brightness) { idx = (uint8_t)((i + 1) % sizeof(kBri)); break; }
+    }
+    cfg.brightness = kBri[idx];
+    gStorage.markConfigDirty();
+    if (!gStorage.saveAllConfiguration()) {
+      ui.appendLog("Settings NOT saved - check SD card");
+      ui.pushOperatorEvent("Settings not saved - check SD");
+    }
+    backlightConfigure(cfg.screenTimeoutMinutes, cfg.brightness);
+    backlightNotifyActivity();
+    ui.appendLog(String("Screen brightness: ") + cfg.brightness);
+    ui.pushOperatorEvent(String("Screen brightness ") + cfg.brightness);
+    return;
+  }
+
   if (command.startsWith("SETTINGS:TIMEOUT:")) {
     static const uint8_t kPresets[] = {0, 1, 3, 5, 10, 30};
     DirectorConfig &cfg = gStorage.getConfig();
@@ -1333,7 +1329,10 @@ void handleUiCommand(const String &command) {
 
     cfg.screenTimeoutMinutes = next;
     gStorage.markConfigDirty();
-    gStorage.saveAllConfiguration();
+    if (!gStorage.saveAllConfiguration()) {
+      ui.appendLog("Settings NOT saved - check SD card");
+      ui.pushOperatorEvent("Settings not saved - check SD");
+    }
     backlightConfigure(cfg.screenTimeoutMinutes, cfg.brightness);
     backlightNotifyActivity();
     ui.setScreenTimeoutMinutes(next);
@@ -1366,7 +1365,10 @@ void handleUiCommand(const String &command) {
           (DirectorUiAnimMode)cfg.uiAnimationMode);
     }
     gStorage.markConfigDirty();
-    gStorage.saveAllConfiguration();
+    if (!gStorage.saveAllConfiguration()) {
+      ui.appendLog("Settings NOT saved - check SD card");
+      ui.pushOperatorEvent("Settings not saved - check SD");
+    }
     ui.applyAtmosphereSettings(cfg.ambientLedsEnabled, cfg.ambientBrightness,
                                cfg.uiAnimationMode);
     ui.appendLog(String("Atmosphere: LEDs ") +
@@ -1815,10 +1817,14 @@ void loop() {
   ui.setEspNowReady(espNowReady);
   gDirectorUnlockScreen.tick(now, espNowReady, linkState, emergencyLocked);
   ui.tickEmergencyOverlay(now);
+  const auto clearPhaseBeforeTick = emergencyClearFlow.phase();
   if (emergencyClearFlow.tick(now)) {
     gDirectorEmergencyClearDialog.hide();
-    // Best effort cancellation only. Never retry confirmation automatically.
-    sendToStage(SHOWDUINO_LEGACY_EMERGENCY_CLEAR_CANCEL);
+    // Cancel only before confirmation. After CONFIRM, never send CANCEL;
+    // just re-request status. Never retry confirmation automatically.
+    if (clearPhaseBeforeTick != DirectorEmergencyClearFlow::Phase::Result) {
+      sendToStage(SHOWDUINO_LEGACY_EMERGENCY_CLEAR_CANCEL);
+    }
     // Recover a lost authorized result using a fresh P4 state snapshot.
     sendToStage(SHOWDUINO_LEGACY_STATUS_REQUEST);
     gDirectorEmergencyScreen.noteClearFailed();

@@ -33,7 +33,7 @@ void directorLocateAcknowledge() {
   locateAckInternal("touch");
 }
 
-void directorLocateOnCommand(uint32_t nowMs) {
+void directorLocateOnCommand(uint32_t nowMs, bool emergencyActive) {
   Serial.println("[LOCATOR] Director locate request received");
   const bool fresh = showduino_director_locate_start(&gDirectorLocateState) != 0;
   const bool wasOff = !backlightIsOn() || backlightIsHeldOff();
@@ -41,7 +41,7 @@ void directorLocateOnCommand(uint32_t nowMs) {
   backlightLocateHold(true);
   if (!fresh) Serial.println("[LOCATOR] already active");
   directorAmbientStartLocator(nowMs);
-  gDirectorLocateScreen.show(nowMs);
+  gDirectorLocateScreen.show(nowMs, emergencyActive);
 }
 
 bool directorLocateOnTouch(int32_t x, int32_t y, bool pressed) {
@@ -62,7 +62,8 @@ bool directorLocateActive() {
          gDirectorLocateScreen.isVisible();
 }
 
-void DirectorLocateScreen::show(uint32_t nowMs) {
+void DirectorLocateScreen::show(uint32_t nowMs, bool emergencyActive) {
+  emergencyActive_ = emergencyActive;
   if (lv_display_get_default() == nullptr) return;
   shownMs_ = nowMs;
   if (visible_ && root_) {
@@ -82,6 +83,11 @@ void DirectorLocateScreen::hide() {
 
 void DirectorLocateScreen::tick(uint32_t nowMs) {
   if (!visible_ || !root_) return;
+  if ((uint32_t)(nowMs - shownMs_) >= 60000UL) {
+    Serial.println("[LOCATOR] Auto-expired after 60s");
+    directorLocateAcknowledge();
+    return;
+  }
   lv_obj_move_foreground(root_);
   if (pulse_) {
     const lv_opa_t pulse = ((nowMs / 350UL) % 2UL) ? LV_OPA_COVER : LV_OPA_50;
@@ -161,13 +167,13 @@ void DirectorLocateScreen::buildUi() {
   lv_obj_clear_flag(warn, LV_OBJ_FLAG_CLICKABLE);
 
   lv_obj_t *warnTitle = lv_label_create(warn);
-  lv_label_set_text(warnTitle, "EMERGENCY REMAINS ACTIVE.");
+  lv_label_set_text(warnTitle, emergencyActive_ ? "EMERGENCY REMAINS ACTIVE." : "LOCATE ONLY - NO EMERGENCY ACTIVE.");
   lv_obj_set_style_text_color(warnTitle, lv_color_hex(COL_WARN), 0);
   lv_obj_set_style_text_font(warnTitle, &lv_font_montserrat_16, 0);
   lv_obj_set_pos(warnTitle, 20, 12);
 
   lv_obj_t *warnBody = lv_label_create(warn);
-  lv_label_set_text(warnBody, "Acknowledging Locate does not reset the attraction.");
+  lv_label_set_text(warnBody, emergencyActive_ ? "Acknowledging Locate does not reset the attraction." : "Touch anywhere to acknowledge. Auto-expires in 60 seconds.");
   lv_obj_set_style_text_color(warnBody, lv_color_hex(COL_TEXT), 0);
   lv_obj_set_style_text_font(warnBody, &lv_font_montserrat_14, 0);
   lv_obj_set_pos(warnBody, 20, 40);

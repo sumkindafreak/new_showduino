@@ -22,17 +22,10 @@ static bool pageUsesDashboardCards(DisplayPageId page) {
 
 static bool pageUsesModalFooter(DisplayPageId page) {
   switch (page) {
-    case PAGE_LOCKED:
-    case PAGE_UNLOCK:
-    case PAGE_EMERGENCY:
     case PAGE_CONNECTION_LOST:
-    case PAGE_NO_NETWORK:
     case PAGE_NO_SD:
     case PAGE_REBOOT:
-    case PAGE_FIRMWARE_UPDATE:
     case PAGE_BACKUP:
-    case PAGE_RECOVERY:
-    case PAGE_DISCOVERY:
     case PAGE_COMPLETE:
       return true;
     default:

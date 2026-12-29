@@ -222,8 +222,11 @@ void page_logs_set_filter(const char *text) {
 }
 
 void page_logs_set_body(const char *text) {
+  /* Only follow newest when already at the top; never yank the operator
+   * away from older lines they scrolled to. */
+  const bool atTop = !s_scroll || lv_obj_get_scroll_y(s_scroll) <= 4;
   ShowduinoOsTheme::setTextIfChanged(s_body, text ? text : "(no events)\n");
-  if (s_scroll) lv_obj_scroll_to_y(s_scroll, 0, LV_ANIM_OFF);
+  if (s_scroll && atTop) lv_obj_scroll_to_y(s_scroll, 0, LV_ANIM_OFF);
 }
 
 lv_obj_t *page_logs_scroll(void) { return s_scroll; }

@@ -91,17 +91,10 @@ inline const DisplayPage *displayPageById(DisplayPageId id) {
     case PAGE_SETTINGS: return &kSettingsPage;
     case PAGE_AUDIO: return &kAudioPage;
     case PAGE_LOGS: return &kLogsPage;
-    case PAGE_LOCKED:
-    case PAGE_UNLOCK:
-    case PAGE_EMERGENCY:
     case PAGE_CONNECTION_LOST:
-    case PAGE_NO_NETWORK:
     case PAGE_NO_SD:
     case PAGE_REBOOT:
-    case PAGE_FIRMWARE_UPDATE:
     case PAGE_BACKUP:
-    case PAGE_RECOVERY:
-    case PAGE_DISCOVERY:
     case PAGE_COMPLETE:
       return &kSystemModalPage;
     default: return nullptr;
@@ -112,17 +105,10 @@ inline const DisplayPage *displayPageDesktop() { return &kDesktopPage; }
 
 inline bool displayPageIsSystemModal(DisplayPageId id) {
   switch (id) {
-    case PAGE_LOCKED:
-    case PAGE_UNLOCK:
-    case PAGE_EMERGENCY:
     case PAGE_CONNECTION_LOST:
-    case PAGE_NO_NETWORK:
     case PAGE_NO_SD:
     case PAGE_REBOOT:
-    case PAGE_FIRMWARE_UPDATE:
     case PAGE_BACKUP:
-    case PAGE_RECOVERY:
-    case PAGE_DISCOVERY:
     case PAGE_COMPLETE:
       return true;
     default:
@@ -137,25 +123,18 @@ inline const char *displayPageTitle(DisplayPageId id) {
     case PAGE_SHOW_DETAILS: return "SHOW DETAILS";
     case PAGE_LIVE: return "LIVE";
     case PAGE_SETTINGS: return "SETTINGS";
-    case PAGE_AUDIO: return "AUDIO";
+    case PAGE_AUDIO: return "AUDIO SYSTEM";
     case PAGE_LOGS: return "SYSTEM LOGS";
-    case PAGE_LOCKED: return "DIRECTOR LOCKED";
-    case PAGE_UNLOCK: return "UNLOCK DIRECTOR";
     case PAGE_CONNECTION_LOST: return "CONNECTION LOST";
-    case PAGE_NO_NETWORK: return "NO NETWORK";
     case PAGE_NO_SD: return "NO SD CARD";
     case PAGE_REBOOT: return "SYSTEM REBOOT";
-    case PAGE_FIRMWARE_UPDATE: return "FIRMWARE UPDATE";
     case PAGE_BACKUP: return "BACKUP";
-    case PAGE_RECOVERY: return "RECOVERY";
-    case PAGE_DISCOVERY: return "DISCOVERY";
     case PAGE_COMPLETE: return "SHOW COMPLETE";
     case PAGE_DIAGNOSTICS: return "DIAGNOSTICS";
     case PAGE_NODES: return "NODES";
     case PAGE_AUDIO_NODE: return "AUDIO NODE";
     case PAGE_OUTPUTS: return "OUTPUTS";
     case PAGE_LAMP_NODE: return "LAMP NODE";
-    case PAGE_EMERGENCY: return "EMERGENCY";
     default: return "SHOWDUINO";
   }
 }

@@ -309,7 +309,10 @@ void DirectorTouchCalibrationScreen::doCancel() {
 }
 
 void DirectorTouchCalibrationScreen::doReset() {
-  touchLvglResetCalibration();
+  if (!touchLvglResetCalibration()) {
+    setPhase(Phase::Failed);
+    return;
+  }
   hide();
 }
 

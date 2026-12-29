@@ -113,7 +113,7 @@ static void render(){
 void directorCueLibraryOpen(){
  if(root){render();return;}
  firstRow=0;follow=true;scenesOnly=true;selectedTime=UINT32_MAX;confirmStart=pending=false;feedback[0]=0;
- root=lv_obj_create(lv_screen_active());lv_obj_set_pos(root,16,32);lv_obj_set_size(root,768,360);
+ root=lv_obj_create(lv_screen_active());lv_obj_set_pos(root,16,50);lv_obj_set_size(root,768,344);
  lv_obj_clear_flag(root,LV_OBJ_FLAG_SCROLLABLE);ShowduinoOsTheme::styleRaisedCard(root,true);
  lv_obj_set_style_pad_all(root,12,0);lv_obj_add_event_cb(root,deleted,LV_EVENT_DELETE,nullptr);
  auto label=[](lv_obj_t *parent,int y,int width){auto obj=lv_label_create(parent);lv_obj_set_pos(obj,0,y);lv_obj_set_width(obj,width);lv_label_set_long_mode(obj,LV_LABEL_LONG_CLIP);lv_obj_set_style_text_color(obj,lv_color_hex(ShowduinoPalette::Text),0);return obj;};

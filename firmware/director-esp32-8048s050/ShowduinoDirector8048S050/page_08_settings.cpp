@@ -203,7 +203,8 @@ static void build_card(Page08CardId id, int16_t col, int16_t row) {
   lv_label_set_text(c->detail, "");
   lv_obj_set_pos(c->detail, 12, 68);
   lv_obj_set_width(c->detail, kCardW - 24);
-  lv_label_set_long_mode(c->detail, LV_LABEL_LONG_WRAP);
+  lv_obj_set_height(c->detail, 26);
+  lv_label_set_long_mode(c->detail, LV_LABEL_LONG_CLIP);
   lv_obj_set_style_text_font(c->detail, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(c->detail, lv_color_hex(ShowduinoPalette::Muted), 0);
 
@@ -266,13 +267,13 @@ static void fill_sheet(void) {
 
   static const char *kTimeoutLab[] = {
     "NEVER", "1 MIN", "3 MIN", "5 MIN", "10 MIN", "30 MIN", "CYCLE",
-    "CALIBRATE", "RESET TOUCH"
+    "CALIBRATE", "RESET TOUCH", "SCREEN BRI"
   };
   static const char *kTimeoutCmd[] = {
     "SETTINGS:TIMEOUT:0", "SETTINGS:TIMEOUT:1", "SETTINGS:TIMEOUT:3",
     "SETTINGS:TIMEOUT:5", "SETTINGS:TIMEOUT:10", "SETTINGS:TIMEOUT:30",
     "SETTINGS:TIMEOUT:CYCLE",
-    PAGE08_CMD_TOUCH_CAL, PAGE08_CMD_TOUCH_RESET
+    PAGE08_CMD_TOUCH_CAL, PAGE08_CMD_TOUCH_RESET, "SETTINGS:BRIGHTNESS:CYCLE"
   };
   static const char *kAtmoLab[] = { "LEDS", "LED BRI", "UI MOTION" };
   static const char *kAtmoCmd[] = {
@@ -284,16 +285,16 @@ static void fill_sheet(void) {
   static const char *kLogsCmd[] = { PAGE08_CMD_LOGS };
   static const char *kStorLab[] = { "BACKUP", "EXPORT" };
   static const char *kStorCmd[] = { "STORAGE:BACKUP", "STORAGE:EXPORT" };
-  static const char *kSysLab[] = { "ABOUT", "NETWORK", "SOFTWARE" };
-  static const char *kSysCmd[] = { "SETTINGS:ABOUT", "SETTINGS:NETWORK", "SETTINGS:SOFTWARE" };
+  static const char *kSysLab[] = { "NETWORK", "SOFTWARE" };
+  static const char *kSysCmd[] = { "SETTINGS:NETWORK", "SETTINGS:SOFTWARE" };
 
   switch ((Page08CardId)s_open) {
-    case PAGE08_CARD_DISPLAY: show_actions(kTimeoutLab, kTimeoutCmd, 9); break;
+    case PAGE08_CARD_DISPLAY: show_actions(kTimeoutLab, kTimeoutCmd, 10); break;
     case PAGE08_CARD_ATMOSPHERE: show_actions(kAtmoLab, kAtmoCmd, 3); break;
     case PAGE08_CARD_AUDIO: show_actions(kAudioLab, kAudioCmd, 1); break;
     case PAGE08_CARD_LOGS: show_actions(kLogsLab, kLogsCmd, 1); break;
     case PAGE08_CARD_STORAGE: show_actions(kStorLab, kStorCmd, 2); break;
-    case PAGE08_CARD_SYSTEM: show_actions(kSysLab, kSysCmd, 3); break;
+    case PAGE08_CARD_SYSTEM: show_actions(kSysLab, kSysCmd, 2); break;
     default: break;
   }
 }
@@ -350,7 +351,7 @@ static void build_strip(lv_obj_t *parent) {
   lv_obj_set_user_data(s_btn_clear, (void *)"EMERGENCY:CLEAR");
   lv_obj_add_event_cb(s_btn_clear, action_event, LV_EVENT_CLICKED, nullptr);
   lv_obj_t *cl = lv_label_create(s_btn_clear);
-  lv_label_set_text(cl, "CLEAR E-STOP");
+  lv_label_set_text(cl, "CLEAR EMERGENCY");
   lv_obj_set_style_text_color(cl, lv_color_hex(ShowduinoPalette::Text), 0);
   lv_obj_center(cl);
 }
