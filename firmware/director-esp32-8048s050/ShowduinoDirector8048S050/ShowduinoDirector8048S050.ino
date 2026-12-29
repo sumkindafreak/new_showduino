@@ -1830,7 +1830,6 @@ void loop() {
     gDirectorEmergencyScreen.noteClearFailed();
     ui.pushOperatorEvent("Stage clearance timed out - retry CLEAR");
   }
-  gDirectorEmergencyClearDialog.tick(now);
   ui.setRuntimeFresh(linkState == LINK_READY && runtimeFreshness.fresh(now));
   // A healthy heartbeat is not proof that playback telemetry is arriving.
   // Query only; never start/resume or synthesize elapsed time/cue firing.

@@ -22,14 +22,12 @@ public:
   void hide();
   void raise();
   void expire();
-  void tick(uint32_t nowMs);
 
   bool isVisible() const { return visible_ && root_ != nullptr; }
 
 private:
   lv_obj_t *root_ = nullptr;
   bool visible_ = false;
-  uint32_t shownMs_ = 0;
   ActionFn confirmFn_ = nullptr;
   ActionFn cancelFn_ = nullptr;
 

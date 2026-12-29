@@ -55,7 +55,6 @@ void DirectorEmergencyClearDialog::destroy() {
 void DirectorEmergencyClearDialog::show(uint32_t nowMs) {
   buildUi();
   if (!root_) return;
-  shownMs_ = nowMs;
   visible_ = true;
   lv_obj_clear_flag(root_, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(root_);
@@ -75,13 +74,6 @@ void DirectorEmergencyClearDialog::expire() {
   if (!isVisible()) return;
   hide();
   Serial.println("[ESTOP] Clear request popup expired");
-}
-
-void DirectorEmergencyClearDialog::tick(uint32_t nowMs) {
-  if (!isVisible()) return;
-  if ((nowMs - shownMs_) >= SHOWDUINO_ESTOP_CLEAR_REQUEST_TIMEOUT_MS) {
-    handleCancel(true);
-  }
 }
 
 void DirectorEmergencyClearDialog::handleConfirm() {

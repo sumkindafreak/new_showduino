@@ -6,6 +6,7 @@ class DirectorEmergencyClearFlow {
 public:
   enum class Phase { Idle, Request, Confirm, Result };
   static constexpr uint32_t RESPONSE_MS = 4000;
+  /* Inside the P4 12s clear-auth window. Do not raise to match it. */
   static constexpr uint32_t CONFIRM_MS = 10000;
   void request(uint32_t now) { phase_ = Phase::Request; since_ = now; }
   bool acknowledge(uint32_t now) {

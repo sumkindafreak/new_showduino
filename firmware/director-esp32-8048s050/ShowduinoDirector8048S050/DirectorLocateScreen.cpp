@@ -23,7 +23,8 @@ static void locateAckInternal(const char *why) {
       !directorAmbientLocatorActive()) {
     return;
   }
-  Serial.println("[LOCATOR] Acknowledged by touchscreen");
+  showduino_director_locate_expire(&gDirectorLocateState);
+  Serial.printf("[LOCATOR] Acknowledged (%s)\n", why ? why : "touch");
   gDirectorLocateScreen.hide();
   directorAmbientStopLocator();
   backlightLocateHold(false);
