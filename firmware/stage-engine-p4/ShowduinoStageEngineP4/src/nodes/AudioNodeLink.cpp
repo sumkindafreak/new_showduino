@@ -589,7 +589,9 @@ bool audioNodeLinkHandleReport(const char *line) {
     sSt.lastSeq = (uint32_t)strtoul(p + 13, &end, 10);
     if (end && *end == ':') strncpy(sSt.lastError, end + 1, sizeof(sSt.lastError) - 1);
     strncpy(sSt.lastLife, "FAILED", sizeof(sSt.lastLife) - 1);
-    if (!strcmp(sSt.lastError, "NO_STORAGE")) {
+    if (!strcmp(sSt.lastError, "NO_STORAGE") &&
+        strcmp(sSt.state, "EMERGENCY") != 0) {
+      /* Storage loss must not overwrite a latched emergency (N-02/A3). */
       strncpy(sSt.state, "NO_STORAGE", sizeof(sSt.state) - 1);
     } else if (strcmp(sSt.state, "EMERGENCY") != 0 && strcmp(sSt.state, "FAULT") != 0) {
       strncpy(sSt.state, "IDLE", sizeof(sSt.state) - 1);
@@ -622,6 +624,17 @@ bool audioNodeLinkHandleReport(const char *line) {
     return true;
   }
   if (!strncmp(p, "AUDIO:EMERGENCY:", 16)) {
+    /* AUDIO:EMERGENCY:<seq>[:<fault>] — a fault suffix means the node is
+     * latched but the announcement is NOT playing (missing asset, no
+     * storage, codec). Surface it instead of a clean emergency (N-02). */
+    const char *fault = strchr(p + 16, ':');
+    if (fault && fault[1]) {
+      strncpy(sSt.lastError, fault + 1, sizeof(sSt.lastError) - 1);
+      sSt.lastError[sizeof(sSt.lastError) - 1] = '\0';
+      SD_LOGW("AUDIO", "Emergency announcement fault: %s", sSt.lastError);
+    } else {
+      sSt.lastError[0] = '\0';
+    }
     strncpy(sSt.state, "EMERGENCY", sizeof(sSt.state) - 1);
     strncpy(sSt.lastLife, "EMERGENCY", sizeof(sSt.lastLife) - 1);
     sSt.pending = false;

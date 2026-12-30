@@ -397,7 +397,34 @@ static inline ShowduinoCarbideEvent showduino_carbide_event_from_cmd(
     case SHOWDUINO_LAMP_FX_CARBIDE_FLUTTER:
     case SHOWDUINO_LAMP_FX_GAS_LEAK:
       return SHOWDUINO_CARBIDE_EV_UNSTABLE;
-    default: return SHOWDUINO_CARBIDE_EV_STEADY;
+    /* Every other named FX (STROBE, FIRE, FADE_IN, ...) does not exist on
+     * the carbide machine. Return NONE so the node rejects it honestly
+     * instead of silently lighting a steady flame and ACKing STARTED
+     * (nodes audit N-11). */
+    default: return SHOWDUINO_CARBIDE_EV_NONE;
+  }
+}
+
+/* True when this FX token is a real carbide-machine effect. */
+static inline int showduino_carbide_fx_supported(ShowduinoLampFx fx) {
+  return showduino_carbide_event_from_cmd(SHOWDUINO_LAMP_CMD_FX, fx) !=
+         SHOWDUINO_CARBIDE_EV_NONE;
+}
+
+/* Flame-state FX only mean something on a lit lamp; from OFF they were
+ * silent no-ops ACKed as STARTED. Callers reject these when unlit. */
+static inline int showduino_carbide_fx_needs_flame(ShowduinoLampFx fx) {
+  switch (fx) {
+    case SHOWDUINO_LAMP_FX_LOW_FLAME:
+    case SHOWDUINO_LAMP_FX_UNSTABLE:
+    case SHOWDUINO_LAMP_FX_FLARE:
+    case SHOWDUINO_LAMP_FX_DYING_FLAME:
+    case SHOWDUINO_LAMP_FX_LOW_FUEL:
+    case SHOWDUINO_LAMP_FX_CARBIDE_FLUTTER:
+    case SHOWDUINO_LAMP_FX_GAS_LEAK:
+      return 1;
+    default:
+      return 0;
   }
 }
 

@@ -353,15 +353,21 @@ static inline void showduino_emergency_machine_global_observed(ShowduinoEmergenc
     m->state = SHOWDUINO_ESTOP_ST_LATCHED;
     return;
   }
+  /* Keep global_clear_seen set until the next press: it is the record that
+   * the authoritative clear was observed (it used to be reset in the same
+   * call, which made it dead state and rearm impossible — audit E2). */
   m->global_clear_seen = 1;
   m->pending_assert = 0;
   m->burst_left = 0;
   m->latched = 0;
   m->state = SHOWDUINO_ESTOP_ST_NORMAL;
-  m->global_clear_seen = 0;
 }
 
-/* Maintenance-only local reset. Never clears P4. Prefer auto path above. */
+/* Maintenance-only local reset. Never clears P4. Prefer auto path above.
+ * Deliberate local escape for a station that missed the global-clear packet
+ * (audit E2/N-01): with the button released, a maintenance rearm clears the
+ * LOCAL latch so the station stops re-latching the P4 forever. It cannot
+ * clear a P4 latch, and a still-pressed button always refuses + re-asserts. */
 static inline int showduino_emergency_machine_rearm(ShowduinoEmergencyMachine *m) {
   if (!m) return 0;
   if (m->input_open) {
@@ -374,7 +380,6 @@ static inline int showduino_emergency_machine_rearm(ShowduinoEmergencyMachine *m
     return 0;
   }
   if (!m->latched && m->state == SHOWDUINO_ESTOP_ST_NORMAL) return 1;
-  if (!m->global_clear_seen && m->latched) return 0;
   m->latched = 0;
   m->acked = 0;
   m->pending_assert = 0;

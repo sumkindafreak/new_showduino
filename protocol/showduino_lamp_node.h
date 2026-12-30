@@ -35,8 +35,15 @@ extern "C" {
 /* Operator-confirmed lamp rail / sensor maximum. GPIO6 itself stays ≤ 3.3 V. */
 #define SHOWDUINO_LAMP_VOLT_FS_MV       5000u
 #define SHOWDUINO_LAMP_VOLT_ADC_MAX     4095u
+/* Production S3 carbide lamp. SHOWDUINO_FX was removed: those named
+ * effects do not exist on the carbide machine and are now rejected
+ * honestly instead of ACKed (nodes audit N-11). */
 #define SHOWDUINO_LAMP_CAPS \
-  "CARBIDE_MACHINE,CARBIDE_FX,SHOWDUINO_FX,BLOW,SENSORS,LOCAL_AUDIO,BRI,ESPNOW,EMERGENCY,STANDALONE,OWN"
+  "CARBIDE_MACHINE,CARBIDE_FX,BLOW,SENSORS,LOCAL_AUDIO,BRI,ESPNOW,EMERGENCY,STANDALONE,OWN"
+/* Legacy C3 lamp (superseded reference build): no carbide machine, blow,
+ * sensors or local audio. It must never advertise the S3 caps (N-07). */
+#define SHOWDUINO_LAMP_CAPS_LEGACY_C3 \
+  "LEGACY_C3,SHOWDUINO_FX,BRI,ESPNOW,EMERGENCY,STANDALONE,OWN"
 
 typedef enum ShowduinoLampOrigin {
   SHOWDUINO_LAMP_FX_CARBIDE = 0,

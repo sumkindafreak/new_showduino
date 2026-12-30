@@ -182,14 +182,17 @@ static inline int showduino_mosfet_format_id(unsigned num, char *out, size_t n) 
   return 1;
 }
 
+/* IDs compare by node number, so MOSFET-1 and MOSFET-01 are the same board
+ * (they used to allocate two P4 slots for one node — audit N-08). */
+static inline int showduino_mosfet_id_number(const char *id) {
+  if (!showduino_mosfet_id_ok(id)) return 0;
+  return (int)strtoul(id + 7, NULL, 10);
+}
+
 static inline int showduino_mosfet_id_equal(const char *a, const char *b) {
-  if (!a || !b) return 0;
-  while (*a && *b) {
-    char ca = (char)toupper((unsigned char)*a++);
-    char cb = (char)toupper((unsigned char)*b++);
-    if (ca != cb) return 0;
-  }
-  return *a == 0 && *b == 0;
+  const int na = showduino_mosfet_id_number(a);
+  const int nb = showduino_mosfet_id_number(b);
+  return na != 0 && na == nb;
 }
 
 static inline int showduino_mosfet_name_ok(const char *name) {

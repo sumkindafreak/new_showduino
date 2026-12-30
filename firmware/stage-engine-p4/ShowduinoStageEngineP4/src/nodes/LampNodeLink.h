@@ -11,6 +11,7 @@ struct LampNodeStatus {
   bool pending = false;
   bool fxActive = false;
   bool sensorsValid = false;
+  bool legacy = false; /* superseded C3 lamp: flagged, never granted (N-07) */
   uint8_t brightness = 100;
   uint32_t lastSeq = 0;
   uint32_t pendingSeq = 0;

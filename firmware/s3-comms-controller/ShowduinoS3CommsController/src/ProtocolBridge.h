@@ -11,6 +11,7 @@ bool protocolBridgeLastPingOk();
 bool protocolBridgeP4Alive();
 bool protocolBridgeDirectorOnline();
 bool protocolBridgeEmergencyActive();
+bool protocolBridgeEmergencyKnown();
 bool protocolBridgeShowRunning();
 bool protocolBridgeMaintenanceObserved();
 void protocolBridgeNoteMaintenance(bool on);

@@ -34,19 +34,19 @@ int main() {
   expect(showduino_audio_resolve_path("", path, sizeof(path)) ==
              SHOWDUINO_AUDIO_PATH_EMPTY, "empty path");
   expect(showduino_audio_resolve_path("effects/thunder.mp3", path, sizeof(path)) ==
-             SHOWDUINO_AUDIO_PATH_OK, "mp3 accepted");
+             SHOWDUINO_AUDIO_PATH_BAD_EXT, "mp3 gated off (WAV-only, N-05)");
   expect(showduino_audio_resolve_path("music/track.MP3", path, sizeof(path)) ==
-             SHOWDUINO_AUDIO_PATH_OK, "uppercase mp3 accepted");
+             SHOWDUINO_AUDIO_PATH_BAD_EXT, "uppercase mp3 gated off");
   expect(showduino_audio_resolve_path("effects/thunder.aac", path, sizeof(path)) ==
              SHOWDUINO_AUDIO_PATH_BAD_EXT, "aac rejected");
   expect(showduino_audio_resolve_path("../secret.mp3", path, sizeof(path)) ==
              SHOWDUINO_AUDIO_PATH_TRAVERSAL, "mp3 traversal rejected");
   expect(showduino_audio_resolve_asset_path("music/track.mp3", path, sizeof(path)) ==
-             SHOWDUINO_AUDIO_PATH_OK, "routed relative mp3 accepted");
+             SHOWDUINO_AUDIO_PATH_BAD_EXT, "routed relative mp3 gated off");
   expect(showduino_audio_resolve_asset_path("/showduino/audio/music/track.mp3", path, sizeof(path)) ==
-             SHOWDUINO_AUDIO_PATH_OK, "routed absolute node mp3 accepted");
+             SHOWDUINO_AUDIO_PATH_BAD_EXT, "routed absolute node mp3 gated off");
   expect(showduino_audio_resolve_asset_path(SHOWDUINO_AUDIO_SHOW_ROOT "/ambience/track.mp3", path, sizeof(path)) ==
-             SHOWDUINO_AUDIO_PATH_OK, "Director library mp3 accepted");
+             SHOWDUINO_AUDIO_PATH_BAD_EXT, "Director library mp3 gated off");
   expect(showduino_audio_resolve_asset_path(SHOWDUINO_AUDIO_SHOW_ROOT "/ambience/track.wav", path, sizeof(path)) ==
              SHOWDUINO_AUDIO_PATH_OK, "Director library wav preserved");
   expect(showduino_audio_resolve_asset_path(SHOWDUINO_AUDIO_SHOW_ROOT "/../secret.mp3", path, sizeof(path)) ==
@@ -104,7 +104,17 @@ int main() {
   expect(showduino_audio_can_accept(SHOWDUINO_AUDIO_ST_IDLE, SHOWDUINO_AUDIO_CMD_PAUSE) ==
              SHOWDUINO_AUDIO_FAIL_BAD_COMMAND, "idle pause rejected");
   expect(showduino_audio_can_accept(SHOWDUINO_AUDIO_ST_EMERGENCY, SHOWDUINO_AUDIO_CMD_STOP) ==
-             SHOWDUINO_AUDIO_FAIL_NONE, "stop always accepted");
+             SHOWDUINO_AUDIO_FAIL_EMERGENCY, "plain stop cannot silence emergency (N-02)");
+  expect(showduino_audio_can_accept(SHOWDUINO_AUDIO_ST_PLAYING, SHOWDUINO_AUDIO_CMD_STOP) ==
+             SHOWDUINO_AUDIO_FAIL_NONE, "plain stop accepted while playing");
+  expect(showduino_audio_owner_can_accept(SHOWDUINO_OWNER_EMERGENCY,
+                                         SHOWDUINO_AUDIO_CMD_STOP,
+                                         SHOWDUINO_CMD_ORIGIN_WEB) ==
+             SHOWDUINO_AUDIO_FAIL_EMERGENCY, "web stop cannot silence emergency");
+  expect(showduino_audio_owner_can_accept(SHOWDUINO_OWNER_EMERGENCY,
+                                         SHOWDUINO_AUDIO_CMD_STOP,
+                                         SHOWDUINO_CMD_ORIGIN_SHOW) ==
+             SHOWDUINO_AUDIO_FAIL_EMERGENCY, "show stop cannot silence emergency");
 
   expect(showduino_audio_next_state(SHOWDUINO_AUDIO_ST_IDLE, SHOWDUINO_AUDIO_LIFE_STARTED,
                                     SHOWDUINO_AUDIO_CMD_PLAY) == SHOWDUINO_AUDIO_ST_PLAYING,
@@ -358,7 +368,8 @@ int main() {
 
   expect(strstr(SHOWDUINO_AUDIO_CAPS, "STANDALONE") != NULL, "standalone advertised");
   expect(strstr(SHOWDUINO_AUDIO_CAPS, "OWN") != NULL, "own advertised");
-  expect(strstr(SHOWDUINO_AUDIO_CAPS, "MP3") != NULL, "mp3 advertised");
+  expect(strstr(SHOWDUINO_AUDIO_CAPS, "MP3") == NULL, "mp3 not advertised (WAV-only)");
+  expect(SHOWDUINO_AUDIO_MP3_ENABLED == 0, "mp3 gate defaults off");
   expect(strstr(SHOWDUINO_AUDIO_CAPS, "FADE") != NULL, "fade advertised");
   expect(strstr(SHOWDUINO_AUDIO_CAPS, "MIC") != NULL, "mic advertised");
 

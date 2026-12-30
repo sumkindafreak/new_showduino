@@ -5,7 +5,7 @@
 ```text
 Status: IMPLEMENTED / HARDWARE TEST REQUIRED
 Role: First production specialist Node (programme audio)
-Firmware: 0.5.0-mp3-rc2
+Firmware: 0.5.2 (WAV-only; MP3 gated off, audit N-05)
 ```
 
 ```text
@@ -81,9 +81,9 @@ Arduino-ESP32 3.3.11 has no `dout` option — use `dio`:
 esp32:esp32:esp32:PSRAM=disabled,FlashSize=4M,PartitionScheme=min_spiffs,FlashMode=dio,FlashFreq=40
 ```
 
-Arduino-ESP32 3.3.x. Libraries: core `WiFi`, `esp_now`, `SD`, `SPI`, `Wire`, `ESP_I2S`, `WebServer`, `Preferences`, plus **Adafruit NeoPixel**. **WAV and MP3 (MP3 is experimental in this branch)**. SoftAP SSID `Showduino-Audio-XXXX` stays on ESP-NOW channel 1 at **http://192.168.5.1**. ESP-NOW keeps running while the AP is up.
+Arduino-ESP32 3.3.x. Libraries: core `WiFi`, `esp_now`, `SD`, `SPI`, `Wire`, `ESP_I2S`, `WebServer`, `Preferences`, plus **Adafruit NeoPixel**. **WAV only** — MP3 code is retained but gated off (`SHOWDUINO_AUDIO_MP3_ENABLED 0`), unadvertised and rejected until playback + emergency interruption pass the bench. SoftAP SSID `Showduino-Audio-XXXX` stays on ESP-NOW channel 1 at **http://192.168.5.1**. ESP-NOW keeps running while the AP is up.
 
-## Local MP3 alignment — 0.5.0-mp3-rc2
+## Local MP3 alignment — historical (MP3 now gated off)
 
 This local reconciliation merges feature/audio-a1s-mp3 into the newer Audio
 Node 0.4.8 source, preserving its useful volume curve, explicit zero-volume

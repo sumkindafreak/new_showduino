@@ -24,8 +24,19 @@ extern "C" {
 #define SHOWDUINO_AUDIO_VOLUME_MAX         100
 #define SHOWDUINO_AUDIO_COMMS_TIMEOUT_MS   5000u
 #define SHOWDUINO_AUDIO_TEST_FILE          "system-test.wav"
+/* WAV-only until MP3 playback + emergency interruption are bench-verified
+ * (Toby rule, nodes audit N-05). Flip to 1 only after that bench pass; the
+ * decoder code stays in tree but unreachable and unadvertised while 0. */
+#ifndef SHOWDUINO_AUDIO_MP3_ENABLED
+#define SHOWDUINO_AUDIO_MP3_ENABLED 0
+#endif
+#if SHOWDUINO_AUDIO_MP3_ENABLED
 #define SHOWDUINO_AUDIO_CAPS \
   "WAV,MP3,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,SPK,HP,LINE,INV,MIC,RECORD,STANDALONE,OWN"
+#else
+#define SHOWDUINO_AUDIO_CAPS \
+  "WAV,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,SPK,HP,LINE,INV,MIC,RECORD,STANDALONE,OWN"
+#endif
 #define SHOWDUINO_AUDIO_INV_PER_PAGE       1
 #define SHOWDUINO_AUDIO_INV_MAX            48
 #define SHOWDUINO_AUDIO_LIBRARY_PER_PAGE   1
@@ -225,7 +236,8 @@ static inline ShowduinoAudioPathStatus showduino_audio_path_check(const char *re
                    c == '.' || c == '/';
     if (!ok) return SHOWDUINO_AUDIO_PATH_BAD_CHAR;
   }
-  if (!showduino_audio_has_wav_ext(rel) && !showduino_audio_has_mp3_ext(rel)) {
+  if (!showduino_audio_has_wav_ext(rel) &&
+      !(SHOWDUINO_AUDIO_MP3_ENABLED && showduino_audio_has_mp3_ext(rel))) {
     return SHOWDUINO_AUDIO_PATH_BAD_EXT;
   }
   return SHOWDUINO_AUDIO_PATH_OK;
@@ -614,9 +626,14 @@ static inline ShowduinoAudioFail showduino_audio_can_accept(ShowduinoAudioNodeSt
   if (cmd == SHOWDUINO_AUDIO_CMD_EMERGENCY_STOP ||
       cmd == SHOWDUINO_AUDIO_CMD_EMERGENCY_CLEAR ||
       cmd == SHOWDUINO_AUDIO_CMD_STATUS ||
-      cmd == SHOWDUINO_AUDIO_CMD_STOP ||
       cmd == SHOWDUINO_AUDIO_CMD_INVENTORY) {
     return SHOWDUINO_AUDIO_FAIL_NONE;
+  }
+  /* Plain STOP is a theatrical stop, never an emergency silencer: while the
+   * emergency announcement is latched it is rejected honestly (N-02). */
+  if (cmd == SHOWDUINO_AUDIO_CMD_STOP) {
+    return st == SHOWDUINO_AUDIO_ST_EMERGENCY ? SHOWDUINO_AUDIO_FAIL_EMERGENCY
+                                               : SHOWDUINO_AUDIO_FAIL_NONE;
   }
   if (st == SHOWDUINO_AUDIO_ST_EMERGENCY) return SHOWDUINO_AUDIO_FAIL_EMERGENCY;
   if (st == SHOWDUINO_AUDIO_ST_FAULT) return SHOWDUINO_AUDIO_FAIL_FAULT;
@@ -663,7 +680,7 @@ static inline ShowduinoAudioFail showduino_audio_owner_can_accept(
         origin == SHOWDUINO_CMD_ORIGIN_SHOW) {
       return SHOWDUINO_AUDIO_FAIL_NONE;
     }
-    if (cmd == SHOWDUINO_AUDIO_CMD_STOP) return SHOWDUINO_AUDIO_FAIL_NONE;
+    /* STOP included: no origin may silence the emergency announcement. */
     return SHOWDUINO_AUDIO_FAIL_EMERGENCY;
   }
   if (cmd == SHOWDUINO_AUDIO_CMD_EMERGENCY_CLEAR) {

@@ -595,6 +595,10 @@ bool lampEngineFlameLit() {
 }
 
 void lampEngineOnEmergency(bool active) {
+  /* Idempotent: the P4 re-sends EMERGENCY:STOP every keepalive while
+   * latched (reconciliation). Replaying the emergency sound each time
+   * restarted it every ~2 s (audit N-13). */
+  if (active && sEmergency) return;
   sEmergency = active;
   sIdentify = -1;
   sJewelTestStep = -1;

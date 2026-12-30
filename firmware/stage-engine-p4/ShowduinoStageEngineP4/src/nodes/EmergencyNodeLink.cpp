@@ -307,10 +307,27 @@ void emergencyNodeLinkLoop() {
     sKeepaliveMs = millis();
     for (uint8_t i = 0; i < SHOWDUINO_EMERGENCY_NODE_MAX_NODES; ++i) {
       if (!sNodes[i].used || !sNodes[i].online) continue;
-      routeTo(sNodes[i].id, sSeq++, SHOWDUINO_ESTOP_OWN_GRANT);
+      if (emergencyLocked) {
+        /* N-01: reconcile a station that (re)joined during a latched
+         * emergency. STATE:ACTIVE is indication-only at the station (it
+         * neither latches nor unlatches its machine), so repeating it is
+         * safe. No grant and no pixel grant while locked. We deliberately
+         * never send periodic GLOBAL:OBSERVED/CLEAR when clear: a stale
+         * clear crossing a fresh assert could unlatch the station before
+         * the P4 processes the assert. */
+        routeTo(sNodes[i].id, sSeq++, "STATE:EMERGENCY:ACTIVE");
+        if (sNodes[i].latched) {
+          routeTo(sNodes[i].id, sSeq++, SHOWDUINO_ESTOP_ACK_LATCHED);
+          sNodes[i].acked = true;
+        }
+      } else {
+        routeTo(sNodes[i].id, sSeq++, SHOWDUINO_ESTOP_OWN_GRANT);
+        if (sNodes[i].pixelCapable) {
+          routeTo(sNodes[i].id, sSeq++, "PIXEL:OWN:GRANT");
+        }
+      }
       routeTo(sNodes[i].id, sSeq++, SHOWDUINO_ESTOP_STATUS);
       if (sNodes[i].pixelCapable) {
-        routeTo(sNodes[i].id, sSeq++, "PIXEL:OWN:GRANT");
         routeTo(sNodes[i].id, sSeq++, "PIXEL:STATUS");
       }
     }
@@ -366,6 +383,14 @@ bool emergencyNodeLinkHandleReport(const char *line) {
     }
     if (st->latched && st->id[0]) {
       applyAssert(st->id, st->name);
+      if (emergencyLocked) {
+        routeTo(st->id, sSeq++, "STATE:EMERGENCY:ACTIVE");
+      }
+    } else if (st->id[0] && emergencyLocked) {
+      /* Joined during a global emergency it did not cause: tell it now,
+       * not at the next transition (N-01). */
+      routeTo(st->id, sSeq++, "STATE:EMERGENCY:ACTIVE");
+      routeTo(st->id, sSeq++, SHOWDUINO_ESTOP_STATUS);
     } else if (st->id[0]) {
       routeTo(st->id, sSeq++, SHOWDUINO_ESTOP_OWN_GRANT);
       routeTo(st->id, sSeq++, SHOWDUINO_ESTOP_STATUS);

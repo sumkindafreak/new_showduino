@@ -270,7 +270,10 @@ static bool startAsset(const char *rel, AudioPlayMode mode, uint32_t seq,
  */
 static const char kEmergencyAssetRel[] = "show_machine/emergency.wav";
 
-static void startEmergencyAsset() {
+/* Returns nullptr when the announcement is playing, else a fault token
+ * the P4/Director can show. A latched-but-silent node must never look
+ * like a working announcement (audit N-02). */
+static const char *startEmergencyAsset() {
   SD_LOGI("AUDIO", "Emergency requested");
   SD_LOGI("AUDIO", "Emergency asset: %s/%s", SHOWDUINO_AUDIO_ROOT, kEmergencyAssetRel);
   SD_LOGI("AUDIO", "Normal playback interrupted");
@@ -278,7 +281,8 @@ static void startEmergencyAsset() {
   if (!audioStorageReady()) {
     SD_LOGE("AUDIO", "Emergency failed: NO_STORAGE");
     audioCodecMute(true);
-    return;
+    audioNodeStateSet(SHOWDUINO_AUDIO_ST_EMERGENCY);
+    return "NO_STORAGE";
   }
   char absPath[SHOWDUINO_AUDIO_PATH_MAX + 1];
   const ShowduinoAudioPathStatus ps =
@@ -287,16 +291,24 @@ static void startEmergencyAsset() {
     SD_LOGE("AUDIO", "Emergency failed: FILE_NOT_FOUND %s/%s",
             SHOWDUINO_AUDIO_ROOT, kEmergencyAssetRel);
     audioCodecMute(true);
-    return;
+    audioNodeStateSet(SHOWDUINO_AUDIO_ST_EMERGENCY);
+    return "NO_ASSET";
   }
 
   const bool started = startAsset(kEmergencyAssetRel, AudioPlayMode::Loop, 0, false, 0,
                                   (int)SHOWDUINO_AUDIO_PRI_SFX, 8000);
+  const char *fault = nullptr;
   if (started) {
     SD_LOGW("AUDIO", "Emergency playback START");
-  } else if (audioPlaybackLastError()[0] &&
-             strstr(audioPlaybackLastError(), "WAV")) {
-    SD_LOGE("AUDIO", "Emergency failed: INVALID_WAV");
+    /* Volume floor: the announcement must be audible even if the show
+     * left master volume at 0. Codec-only; master volume is restored on
+     * EMERGENCY:CLEAR. */
+    audioCodecMute(false);
+    audioCodecSetVolume((uint8_t)(sVolume < 80 ? 80 : sVolume));
+  } else {
+    fault = (audioPlaybackLastError()[0] &&
+             strstr(audioPlaybackLastError(), "WAV")) ? "INVALID_WAV" : "START_FAILED";
+    SD_LOGE("AUDIO", "Emergency failed: %s", fault);
   }
   /* startAsset() moves node state through LOADING/PLAYING/LOOPING (or back
    * to IDLE/NO_STORAGE on failure) as a side effect of the shared pipeline.
@@ -305,6 +317,7 @@ static void startEmergencyAsset() {
    * SHOWDUINO_AUDIO_ST_EMERGENCY) and the Director/P4 see EMERGENCY, not
    * PLAYING, for the duration of the incident. */
   audioNodeStateSet(SHOWDUINO_AUDIO_ST_EMERGENCY);
+  return fault;
 }
 
 static bool handleSoundCommand(const char *command, uint32_t sequence,
@@ -459,8 +472,9 @@ void audioCommandApply(const char *command, uint32_t sequence, bool fromShow) {
 }
 
 void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigin origin,
-                       bool *assetStarted) {
+                       bool *assetStarted, bool *commandAccepted) {
   if (assetStarted) *assetStarted = false;
+  if (commandAccepted) *commandAccepted = false;
   if (!command || !command[0]) return;
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW) audioNodeStateNoteComms();
   if (handleSoundCommand(command, sequence, origin)) return;
@@ -479,6 +493,7 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
     report(line, sequence);
     return;
   }
+  if (commandAccepted) *commandAccepted = true;
   if (cmd == SHOWDUINO_AUDIO_CMD_OWN_GRANT) {
     audioOwnerApplyEvent(SHOWDUINO_OWNER_EV_GRANT);
     onOwnerEdges();
@@ -495,6 +510,7 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
 
   const ShowduinoAudioFail gate = showduino_audio_can_accept(audioNodeState(), cmd);
   if (gate != SHOWDUINO_AUDIO_FAIL_NONE) {
+    if (commandAccepted) *commandAccepted = false;
     char line[96];
     audioProtocolFormatRejected(line, sizeof(line), sequence, gate);
     report(line, sequence);
@@ -510,15 +526,29 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
     const bool wasEmergency = (audioNodeState() == SHOWDUINO_AUDIO_ST_EMERGENCY);
     audioOwnerApplyEvent(SHOWDUINO_OWNER_EV_EMERGENCY_STOP);
     audioPixelEngineOnEmergency(true);
+    const char *fault = nullptr;
+    const bool assetPlaying = (audioPlaybackActive() || audioPlaybackPaused()) &&
+                              !strcmp(sActiveRel, kEmergencyAssetRel);
     if (!wasEmergency) {
       SD_LOGW("EMERGENCY", "ACTIVE");
       stopPlaybackClear();
       audioInputSetEmergency(true);
       audioNodeStateSet(SHOWDUINO_AUDIO_ST_EMERGENCY);
-      startEmergencyAsset();
+      fault = startEmergencyAsset();
+    } else if (!assetPlaying) {
+      /* Reconciliation tick and the announcement is not playing (stopped,
+       * failed, card swapped): heal it instead of retrigger-protecting a
+       * silent box forever (audit N-01/N-02). */
+      SD_LOGW("EMERGENCY", "Announcement not playing — restarting");
+      fault = startEmergencyAsset();
     }
-    char line[48];
-    snprintf(line, sizeof(line), "AUDIO:EMERGENCY:%lu", (unsigned long)sequence);
+    char line[64];
+    if (fault) {
+      snprintf(line, sizeof(line), "AUDIO:EMERGENCY:%lu:%s",
+               (unsigned long)sequence, fault);
+    } else {
+      snprintf(line, sizeof(line), "AUDIO:EMERGENCY:%lu", (unsigned long)sequence);
+    }
     report(line, sequence);
     return;
   }
@@ -558,8 +588,11 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
       if ((audioPlaybackActive() || audioPlaybackPaused()) && sActiveRel[0] &&
           strcmp(sActiveRel, tag) != 0) {
         SD_LOGI("AUDIO", "Tagged STOP ignored: playing %s, tag %s", sActiveRel, tag);
-        char line[48];
-        snprintf(line, sizeof(line), "AUDIO:IDLE:%lu", (unsigned long)sequence);
+        /* Honest: nothing stopped, so never report IDLE (audit N-11). */
+        if (commandAccepted) *commandAccepted = false;
+        char line[64];
+        snprintf(line, sizeof(line), "AUDIO:FAILED:%lu:TAG_MISMATCH",
+                 (unsigned long)sequence);
         report(line, sequence);
         return;
       }
@@ -591,6 +624,12 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
       char line[48];
       snprintf(line, sizeof(line), "AUDIO:PAUSED:%lu", (unsigned long)sequence);
       report(line, sequence);
+    } else {
+      if (commandAccepted) *commandAccepted = false;
+      char line[64];
+      snprintf(line, sizeof(line), "AUDIO:FAILED:%lu:NOT_PLAYING",
+               (unsigned long)sequence);
+      report(line, sequence);
     }
     return;
   }
@@ -601,6 +640,12 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
       char st[96];
       audioProtocolFormatStarted(st, sizeof(st), sequence, sActiveRel);
       report(st, sequence);
+    } else {
+      if (commandAccepted) *commandAccepted = false;
+      char line[64];
+      snprintf(line, sizeof(line), "AUDIO:FAILED:%lu:NOT_PAUSED",
+               (unsigned long)sequence);
+      report(line, sequence);
     }
     return;
   }
@@ -680,7 +725,9 @@ void audioCommandApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
     char caps[SHOWDUINO_NODE_COMMAND_MAX];
     /* Wire-safe CAPS (NODE_COMMAND_MAX=96). Full vocabulary remains in protocol header. */
     snprintf(caps, sizeof(caps),
-             "AUDIO:CAPS:WAV,MP3,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,MIC,OWN,PIXEL");
+             SHOWDUINO_AUDIO_MP3_ENABLED ?
+             "AUDIO:CAPS:WAV,MP3,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,MIC,OWN,PIXEL" :
+             "AUDIO:CAPS:WAV,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,MIC,OWN,PIXEL");
     report(caps, sequence);
     char meta[SHOWDUINO_NODE_COMMAND_MAX];
     snprintf(meta, sizeof(meta), "AUDIO:META:%s:%s:%s",
@@ -755,7 +802,9 @@ void audioCommandAnnounce() {
                               audioNodeStateName());
   audioEspNowSend(line, 0);
   snprintf(line, sizeof(line),
-           "AUDIO:CAPS:WAV,MP3,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,MIC,OWN,PIXEL");
+           SHOWDUINO_AUDIO_MP3_ENABLED ?
+             "AUDIO:CAPS:WAV,MP3,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,MIC,OWN,PIXEL" :
+             "AUDIO:CAPS:WAV,PLAY,LOOP,STOP,VOL,PAUSE,RESUME,FADE,DUCK,MIC,OWN,PIXEL");
   audioEspNowSend(line, 0);
 }
 
@@ -809,12 +858,27 @@ void audioCommandService() {
   if (audioStorageJustRemoved()) {
     stopPlaybackClear();
     audioNodeStateSetFault(SHOWDUINO_AUDIO_FAIL_NO_STORAGE);
-    audioNodeStateSet(SHOWDUINO_AUDIO_ST_NO_STORAGE);
+    /* Storage loss must not drop a latched emergency (audit A3): keep
+     * EMERGENCY state; the next reconciliation tick reports the fault. */
+    if (audioNodeState() != SHOWDUINO_AUDIO_ST_EMERGENCY) {
+      audioNodeStateSet(SHOWDUINO_AUDIO_ST_NO_STORAGE);
+    }
     report("AUDIO:FAILED:0:NO_STORAGE", 0);
   }
   if (audioStorageJustInserted()) {
-    if (audioNodeState() == SHOWDUINO_AUDIO_ST_NO_STORAGE ||
-        audioNodeState() == SHOWDUINO_AUDIO_ST_FAULT) {
+    if (audioNodeState() == SHOWDUINO_AUDIO_ST_EMERGENCY) {
+      /* Card back during an emergency: restart the announcement. */
+      audioNodeStateClearFault();
+      const char *fault = startEmergencyAsset();
+      char line[64];
+      if (fault) {
+        snprintf(line, sizeof(line), "AUDIO:EMERGENCY:0:%s", fault);
+      } else {
+        snprintf(line, sizeof(line), "AUDIO:EMERGENCY:0");
+      }
+      report(line, 0);
+    } else if (audioNodeState() == SHOWDUINO_AUDIO_ST_NO_STORAGE ||
+               audioNodeState() == SHOWDUINO_AUDIO_ST_FAULT) {
       audioNodeStateClearFault();
       audioNodeStateSet(SHOWDUINO_AUDIO_ST_IDLE);
     }

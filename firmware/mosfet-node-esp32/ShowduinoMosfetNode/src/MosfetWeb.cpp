@@ -216,9 +216,11 @@ static void handleTest() {
   if (chPos >= 0) ch = body.substring(body.indexOf(':', chPos) + 1).toInt();
   int lvPos = body.indexOf("\"level\"");
   if (lvPos >= 0) level = body.substring(body.indexOf(':', lvPos) + 1).toInt();
-  if (ch < 1 || ch > 4) ch = 1;
-  if (level < 0) level = 0;
-  if (level > 100) level = 100;
+  /* Never silently retarget an out-of-range test to OUT1. */
+  if (ch < 1 || ch > 4 || level < 0 || level > 100) {
+    sServer.send(400, "text/plain", "BAD_CHANNEL_OR_LEVEL");
+    return;
+  }
   bool accepted = false;
   {
     MosfetOutputStateLock lock;
