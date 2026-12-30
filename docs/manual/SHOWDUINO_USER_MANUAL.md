@@ -8,6 +8,8 @@
 
 > **Read this first:** This is a guide to the **reviewed code**, not certification that the owner's flashed local firmware matches GitHub. After [source reconciliation PR #72](https://github.com/sumkindafreak/new_showduino/pull/72) was merged on 18 November, the earlier “main contains only generated Comms assets” status became historical. [Documentation PR #73](https://github.com/sumkindafreak/new_showduino/pull/73) separately records that source/physical distinction. The working local 22-second show and Emergency-clear fix are owner-reported successes; they do **not** yet establish two logged complete runs or a signed Emergency/no-auto-resume test. Preserve the known-good bench copy and use the [acceptance checklist](SHOWDUINO_PRE_OPENING_CHECKLIST.md) before venue operation.
 
+> **9 December 2026 status note:** [PR #101](https://github.com/sumkindafreak/new_showduino/pull/101) merged at `bc72a250`; the candidate `8faac6b3` passed [USB package CI](https://github.com/sumkindafreak/new_showduino/actions/runs/48299750166) for ten targets. This is build evidence, not physical acceptance. Use the exact matching board profile and preserve the known-good firmware and SD contents. The installed GPIO25 Emergency input is normally-open, momentary active LOW; a disconnected wire reads HIGH and does not assert Emergency. It is not a fail-safe loop. Earlier repeat playback is owner-reported; current integrated hardware acceptance remains outstanding. See the [bench checklist](../handover/BENCH_TEST_CHECKLIST.md). The V1 indexed timeline transfer limit is 512 cues; do not assume all remote outputs freeze on pause.
+
 ## Contents
 
 1. [Purpose and roles](#1-purpose-and-roles)
@@ -251,7 +253,7 @@ The P4 SD is the persistent backbone (productions, configuration, logs, assets),
 
 The Comms firmware embeds the local System Console. Changing website files alone does **not** update a flashed Comms bundle; developers rebuild it separately. Operators should not hand-edit generated WebUI headers.
 
-**Updates:** Comms **self-OTA** is the documented limited update path subject to installation-specific physical proof. This is **not** a system-wide OTA. P4, Director and most specialist nodes remain USB-flashed in the reviewed release candidate. Never update firmware during a live show or Emergency, and never replace a working local build without backup, compatibility check, controlled test and rollback plan.
+**Updates:** The December bench candidate is USB-only: Comms remote OTA apply is disabled (`OTA_DISABLED_BENCH_USB_ONLY`). Historical OTA documentation is not an instruction to enable or use OTA on this candidate. Never update during a live show or Emergency; preserve the working firmware, verify board compatibility and retain a rollback plan. See [bench candidate build](../BENCH_CANDIDATE_BUILD.md).
 
 No GitHub PR, clean host build, green CI or release manifest proves the binaries currently fitted in an attraction. See [System Updates](../system-updates.md) and [Comms OTA](../comms-ota.md).
 
