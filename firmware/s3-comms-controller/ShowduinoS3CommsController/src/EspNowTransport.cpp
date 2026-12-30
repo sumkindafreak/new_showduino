@@ -306,7 +306,14 @@ static void onEspNowReceive(const uint8_t *macAddr, const uint8_t *incomingData,
 #endif
     SD_LOGT("COMMS", "RX <- Node %s seq=%lu cmd=%s",
             np.nodeType, (unsigned long)np.sequence, np.command);
-    if (sNodeHandler) sNodeHandler(np.nodeType, np.command, np.sequence);
+#if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+    if (sNodeHandler) {
+      sNodeHandler(np.nodeType, np.command, np.sequence,
+                   recvInfo ? recvInfo->src_addr : nullptr);
+    }
+#else
+    if (sNodeHandler) sNodeHandler(np.nodeType, np.command, np.sequence, macAddr);
+#endif
     return;
   }
 
@@ -339,7 +346,11 @@ static void onEspNowReceive(const uint8_t *macAddr, const uint8_t *incomingData,
   SD_LOGT("COMMS", "RX <- Director seq=%u cmd=%s",
           (unsigned)packet.sequence, packet.command);
 
-  if (sHandler) sHandler(packet.command);
+#if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+  if (sHandler) sHandler(packet.command, recvInfo ? recvInfo->src_addr : nullptr);
+#else
+  if (sHandler) sHandler(packet.command, macAddr);
+#endif
 }
 
 bool espNowTransportBegin() {

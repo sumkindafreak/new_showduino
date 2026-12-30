@@ -3,8 +3,10 @@
 
 #include <Arduino.h>
 
-typedef void (*ShowduinoDeskCommandFn)(const char *command);
-typedef void (*ShowduinoNodeCommandFn)(const char *nodeType, const char *command, uint32_t sequence);
+/* Sender MAC is passed for paired-system identity (Stage 1: observe and
+ * warn about unknown senders, never block). May be nullptr on old IDF. */
+typedef void (*ShowduinoDeskCommandFn)(const char *command, const uint8_t senderMac[6]);
+typedef void (*ShowduinoNodeCommandFn)(const char *nodeType, const char *command, uint32_t sequence, const uint8_t senderMac[6]);
 
 bool espNowTransportBegin();
 bool espNowTransportReady();

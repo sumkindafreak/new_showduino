@@ -37,6 +37,9 @@ extern "C" {
 #define PAGE04_CMD_MOSFET_IDENTIFY "PAGE04:MOSFET:IDENTIFY"
 #define PAGE04_CMD_EMERGENCY       "PAGE04:EMERGENCY"
 #define PAGE04_CMD_EMERGENCY_STATUS "PAGE04:EMERGENCY:STATUS"
+#define PAGE04_CMD_PAIR_SETUP       "PAGE04:PAIR:SETUP"
+#define PAGE04_CMD_PAIR_ADOPT_ALL   "PAGE04:PAIR:ADOPT_ALL"
+#define PAGE04_CMD_PAIR_IDENTIFY    "PAGE04:PAIR:IDENTIFY"
 
 typedef enum Page04Role {
   PAGE04_ROLE_AUDIO = 0,
@@ -65,6 +68,8 @@ bool page_04_nodes_sheet_open(void);
 void page_04_nodes_set_lamp_sheet(const ShowduinoLampDirectorSheet *model);
 void page_04_nodes_set_emergency_sheet(const ShowduinoEmergencyDirectorSheet *model);
 void page_04_nodes_set_emergency_strip(const char *text, uint32_t color, bool fault);
+/* Paired-system Stage 1: plain unknown-sender / Setup Mode status. */
+void page_04_nodes_set_pair_status(const char *text, uint32_t color);
 
 #ifdef __cplusplus
 }
