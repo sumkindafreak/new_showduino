@@ -1,6 +1,7 @@
 #include "ProtocolBridge.h"
 #include "CommsUart.h"
 #include "EspNowTransport.h"
+#include "NodeIdentity.h"
 #include "web/CommsWebTunnel.h"
 #include "../BoardConfig.h"
 #include "../../../protocol/showduino_state_wire.h"
@@ -256,7 +257,150 @@ static void forwardToMosfetNode(const char *id, const char *command, uint32_t se
   }
 }
 
-static void onNodeCommand(const char *nodeType, const char *command, uint32_t sequence) {
+/* ---- Paired-system Stage 1: observe + warn, never block ---- */
+
+static void claimedIdFromAnnounce(const char *nodeType, const char *command,
+                                  char *out, size_t outLen) {
+  if (!out || !outLen) return;
+  out[0] = '\0';
+  if (!nodeType || !command || strncmp(command, "ANNOUNCE:", 9) != 0) return;
+  if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_PIXEL)) {
+    ShowduinoPixelAnnounce an{};
+    if (showduino_pixel_parse_announce(command, &an)) {
+      strncpy(out, an.id, outLen - 1); out[outLen - 1] = '\0';
+    }
+  } else if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_EMERGENCY)) {
+    ShowduinoEmergencyAnnounce an{};
+    if (showduino_emergency_parse_announce(command, &an)) {
+      strncpy(out, an.id, outLen - 1); out[outLen - 1] = '\0';
+    }
+  } else if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_MOSFET)) {
+    ShowduinoMosfetAnnounce an{};
+    if (showduino_mosfet_parse_announce(command, &an)) {
+      strncpy(out, an.id, outLen - 1); out[outLen - 1] = '\0';
+    }
+  }
+  /* Audio/Lamp announce carries MAC/FW/state only; type+MAC is identity. */
+}
+
+static void sendPairStatusToDirector() {
+  if (!espNowTransportHaveDirector()) return;
+  char line[160];
+  nodeIdentityFormatStatus(line, sizeof(line));
+  espNowTransportSendToDirector(line);
+  const ShowduinoPairedRegistry *reg = nodeIdentityRegistry();
+  for (int i = 0; i < SHOWDUINO_PAIRED_MAX_NODES; i++) {
+    const ShowduinoPairedNode *n = &reg->nodes[i];
+    if (!n->used) continue;
+    if (!n->adopted && !n->seen) continue;
+    nodeIdentityFormatNode(n, line, sizeof(line));
+    espNowTransportSendToDirector(line);
+  }
+}
+
+static void warnUnknownSender(const ShowduinoPairedNode *node) {
+  if (!node) return;
+  char mac[18];
+  showduino_paired_mac_format(node->mac, mac, sizeof(mac));
+  SD_LOGW("PAIR", "UNKNOWN %s node talking: %s id=%s (not blocked, Stage 1)",
+          node->type[0] ? node->type : "?", mac,
+          node->id[0] ? node->id : "-");
+  if (espNowTransportHaveDirector()) {
+    char line[160];
+    snprintf(line, sizeof(line), "PAIR:UNKNOWN:%s:%s:%s",
+             node->type[0] ? node->type : "-", mac,
+             node->id[0] ? node->id : "-");
+    espNowTransportSendToDirector(line);
+  }
+  sendPairStatusToDirector();
+}
+
+static void notePairedSender(const char *type, const uint8_t mac[6],
+                             const char *claimedId) {
+  if (!mac) return;
+  ShowduinoPairedNode *node = nullptr;
+  const ShowduinoPairedVerdict verdict =
+      nodeIdentityNoteSender(type, mac, claimedId, &node);
+  if (verdict == SHOWDUINO_PAIRED_NEW_UNKNOWN ||
+      verdict == SHOWDUINO_PAIRED_FULL) {
+    warnUnknownSender(node);
+  }
+}
+
+static void identifyPairedNode(const char *type, const char *id) {
+  /* Blink/identify where the hardware allows; never during emergency
+   * for lamp/pixel paths that guard it themselves. */
+  if (!type) return;
+  if (!strcmp(type, SHOWDUINO_LEGACY_NODETYPE_AUDIO)) {
+    forwardToAudioNode("PIXEL:LOCATE", 0);
+  } else if (!strcmp(type, SHOWDUINO_LEGACY_NODETYPE_LAMP)) {
+    forwardToLampNode("LAMP:IDENTIFY", 0);
+  } else if (!strcmp(type, SHOWDUINO_LEGACY_NODETYPE_PIXEL)) {
+    if (id && id[0] && strcmp(id, "-") != 0) {
+      forwardToPixelNode(id, "PIXEL:LOCATE", 0);
+    } else {
+      espNowTransportSendToAllPixelNodes("PIXEL:LOCATE", 0);
+    }
+  } else if (!strcmp(type, SHOWDUINO_LEGACY_NODETYPE_EMERGENCY)) {
+    if (id && id[0] && strcmp(id, "-") != 0) {
+      forwardToEmergencyNode(id, "PIXEL:LOCATE", 0);
+    } else {
+      espNowTransportSendToAllEmergencyNodes("PIXEL:LOCATE", 0);
+    }
+  } else if (!strcmp(type, SHOWDUINO_LEGACY_NODETYPE_MOSFET)) {
+    if (id && id[0] && strcmp(id, "-") != 0) {
+      char cmd[64];
+      snprintf(cmd, sizeof(cmd), "MOSFET:NODE:%s:IDENTIFY", id);
+      forwardToMosfetNode(id, cmd, 0);
+    } else {
+      espNowTransportSendToAllMosfetNodes("MOSFET:IDENTIFY", 0);
+    }
+  }
+}
+
+/* Director PAIR:* commands are Comms-local; never forwarded to the P4. */
+static bool handlePairCommand(const char *command) {
+  if (!command || strncmp(command, "PAIR:", 5) != 0) return false;
+  const char *rest = command + 5;
+  if (!strcmp(rest, "SETUP:START")) {
+    nodeIdentitySetupStart();
+  } else if (!strcmp(rest, "SETUP:STOP")) {
+    nodeIdentitySetupStop();
+  } else if (!strcmp(rest, "ADOPT:ALL")) {
+    nodeIdentityAdoptAllSeen();
+  } else if (!strncmp(rest, "ADOPT:", 6)) {
+    /* PAIR:ADOPT:<TYPE>:<MAC> */
+    const char *typeStart = rest + 6;
+    const char *colon = strchr(typeStart, ':');
+    if (colon && colon > typeStart) {
+      char type[SHOWDUINO_PAIRED_TYPE_MAX + 1];
+      size_t n = (size_t)(colon - typeStart);
+      if (n > SHOWDUINO_PAIRED_TYPE_MAX) n = SHOWDUINO_PAIRED_TYPE_MAX;
+      memcpy(type, typeStart, n); type[n] = '\0';
+      uint8_t mac[6];
+      if (showduino_paired_mac_parse(colon + 1, mac)) {
+        nodeIdentityAdopt(type, mac);
+      }
+    }
+  } else if (!strncmp(rest, "IDENTIFY:", 9)) {
+    /* PAIR:IDENTIFY:<TYPE>:<ID|-> */
+    const char *typeStart = rest + 9;
+    const char *colon = strchr(typeStart, ':');
+    if (colon && colon > typeStart) {
+      char type[SHOWDUINO_PAIRED_TYPE_MAX + 1];
+      size_t n = (size_t)(colon - typeStart);
+      if (n > SHOWDUINO_PAIRED_TYPE_MAX) n = SHOWDUINO_PAIRED_TYPE_MAX;
+      memcpy(type, typeStart, n); type[n] = '\0';
+      identifyPairedNode(type, colon + 1);
+    }
+  }
+  /* STATUS and every action reply with fresh status. */
+  sendPairStatusToDirector();
+  return true;
+}
+
+static void onNodeCommand(const char *nodeType, const char *command,
+                          uint32_t sequence, const uint8_t senderMac[6]) {
   if (!nodeType || !command) return;
   char line[SHOWDUINO_COMMS_LINE_MAX + 1];
   snprintf(line, sizeof(line), "NODE:%s:%s", nodeType, command);
@@ -268,6 +412,12 @@ static void onNodeCommand(const char *nodeType, const char *command, uint32_t se
   if (priority) {
     commsUartWriteLine(line);
     SD_LOGI("COMMS", "TX -> P4 PRIORITY: %s", line);
+  }
+
+  {
+    char claimedId[SHOWDUINO_PAIRED_ID_MAX + 1];
+    claimedIdFromAnnounce(nodeType, command, claimedId, sizeof(claimedId));
+    notePairedSender(nodeType, senderMac, claimedId);
   }
 
   if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_AUDIO)) {
@@ -417,7 +567,7 @@ static void serviceEmergencyRefanout() {
   sendEmergencyFanout(true);
 }
 
-static void onDirectorCommand(const char *command) {
+static void onDirectorCommand(const char *command, const uint8_t senderMac[6]) {
   if (!command || !command[0]) return;
   if (isLocalDiag(command)) {
     SD_LOGD("COMMS", "DIAG from Director ignored (local UART only)");
@@ -427,6 +577,8 @@ static void onDirectorCommand(const char *command) {
     sHadDirector = true;
     SD_LOGI("COMMS", "Director online");
   }
+  notePairedSender("DIRECTOR", senderMac, nullptr);
+  if (handlePairCommand(command)) return;
   commsUartWriteLine(command);
   if (isQuietDeskCmd(command)) {
     SD_LOGT("COMMS", "TX -> P4: %s", command);
@@ -495,6 +647,7 @@ static void observeP4Emergency(const char *line) {
 }
 
 void protocolBridgeBegin() {
+  nodeIdentityBegin();
   commsUartBegin();
   espNowTransportSetCommandHandler(onDirectorCommand);
   espNowTransportSetNodeHandler(onNodeCommand);
@@ -591,6 +744,23 @@ static void servicePresence() {
 void protocolBridgeLoop() {
   servicePresence();
   serviceEmergencyRefanout();
+  {
+    static uint32_t sPairStatusMs = 0;
+    static bool sPairSetupWasActive = false;
+    const bool setupActive = nodeIdentitySetupActive(); /* auto-expires */
+    if (setupActive != sPairSetupWasActive) {
+      sPairSetupWasActive = setupActive;
+      if (!setupActive) SD_LOGI("PAIR", "SETUP MODE expired/off");
+      sendPairStatusToDirector();
+    }
+    if ((millis() - sPairStatusMs) >= 5000UL) {
+      sPairStatusMs = millis();
+      if (espNowTransportHaveDirector() &&
+          (nodeIdentityUnknownActiveCount() > 0 || setupActive)) {
+        sendPairStatusToDirector();
+      }
+    }
+  }
 
   if (commsWebTunnelConsumingBytes()) {
     consumeWebTunnelBody();

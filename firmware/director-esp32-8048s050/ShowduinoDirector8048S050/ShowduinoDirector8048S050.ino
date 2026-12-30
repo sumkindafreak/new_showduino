@@ -427,6 +427,11 @@ void handleStageLine(String line) {
     return;
   }
 
+  if (line.startsWith("PAIR:")) {
+    ui.applyPairLine(line.c_str());
+    return;
+  }
+
   ui.applyStageCapabilityLine(line.c_str());
 
   if (ui.applyGatewayWire(line.c_str()) || ui.applyUpdateWire(line.c_str())) {

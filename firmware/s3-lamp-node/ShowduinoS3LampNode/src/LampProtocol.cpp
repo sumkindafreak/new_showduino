@@ -175,6 +175,22 @@ void lampProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
   lampNodeStateSetLastCommand(command);
   if (origin == SHOWDUINO_CMD_ORIGIN_SHOW) lampNodeStateNoteComms();
 
+  /* Identify/blink for paired-system adoption (Stage 1): jewel sequence,
+   * never during emergency. */
+  if (!strcmp(command, "LAMP:IDENTIFY") || !strcmp(command, "IDENTIFY")) {
+    char line[64];
+    if (lampNodeState() == SHOWDUINO_LAMP_ST_EMERGENCY ||
+        !lampEngineStartIdentify()) {
+      snprintf(line, sizeof(line), "LAMP:FAILED:%lu:IDENTIFY",
+               (unsigned long)sequence);
+    } else {
+      snprintf(line, sizeof(line), "LAMP:ACCEPTED:%lu",
+               (unsigned long)sequence);
+    }
+    report(line, sequence);
+    return;
+  }
+
   ShowduinoLampCommand parsed;
   const ShowduinoLampCmd cmd = showduino_lamp_parse_command(command, &parsed);
   if (cmd == SHOWDUINO_LAMP_CMD_NONE) {

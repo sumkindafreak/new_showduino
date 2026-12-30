@@ -79,6 +79,7 @@ static lv_obj_t *s_estop_strip_status = nullptr;
 static lv_obj_t *s_estop_warn = nullptr;
 static lv_obj_t *s_estop_rows[SHOWDUINO_ESTOP_DESK_MAX_STATIONS] = {};
 static bool s_estop_open = false;
+static char s_pair_text[128] = "Paired system: waiting for Comms status.";
 
 static void emit(const char *cmd) {
   if (s_command_cb != nullptr && cmd != nullptr) {
@@ -481,9 +482,12 @@ static void fill_sheet(void) {
       avail = "No compatible DMX Node detected.";
       break;
     case PAGE04_ROLE_STAGE:
-      hint = "Director -> Comms S3 -> P4. Stage is the show engine.";
-      avail = "";
-      set_action(0, "REFRESH", PAGE04_CMD_STATUS, true, false);
+      hint = "Paired system: Setup Mode adopts nodes. Unknown senders warn, never block.";
+      avail = s_pair_text;
+      set_action(0, "SETUP MODE", PAGE04_CMD_PAIR_SETUP, true, false);
+      set_action(1, "ADOPT ALL", PAGE04_CMD_PAIR_ADOPT_ALL, true, false);
+      set_action(2, "IDENTIFY", PAGE04_CMD_PAIR_IDENTIFY, true, false);
+      set_action(3, "REFRESH", PAGE04_CMD_STATUS, true, false);
       break;
     default:
       break;
@@ -964,4 +968,13 @@ void page_04_nodes_set_emergency_strip(const char *text, uint32_t color, bool fa
   if (s_estop_warn) {
     lv_label_set_text(s_estop_warn, fault ? "SAFETY STATION FAULT" : "");
   }
+}
+
+void page_04_nodes_set_pair_status(const char *text, uint32_t color) {
+  (void)color;
+  if (text && text[0]) {
+    strncpy(s_pair_text, text, sizeof(s_pair_text) - 1);
+    s_pair_text[sizeof(s_pair_text) - 1] = 0;
+  }
+  if (s_open == (int)PAGE04_ROLE_STAGE) fill_sheet();
 }

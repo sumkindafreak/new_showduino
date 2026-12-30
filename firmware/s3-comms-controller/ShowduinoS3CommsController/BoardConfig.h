@@ -65,8 +65,11 @@
 #ifndef SHOWDUINO_WEBUI_AP_PASSWORD
 #define SHOWDUINO_WEBUI_AP_PASSWORD "showduino"
 #endif
+/* Emergency-clear via web must never default ON behind the default AP
+ * password (nodes audit N-04). Opt in explicitly in LocalSecrets.h, and
+ * even then it only works with a non-default password or control token. */
 #ifndef SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR
-#define SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR 1
+#define SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR 0
 #endif
 /* SHOWDUINO_WEBUI_CONTROL_TOKEN â€” optional; define in LocalSecrets.h */
 #define USB_DEBUG_BAUD 115200

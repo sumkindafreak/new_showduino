@@ -242,6 +242,58 @@ public:
     return hit;
   }
 
+  /* PAIR:STATUS:SETUP=<0|1>:REMAIN=<sec>:ADOPTED=<n>:UNKNOWN=<n>
+   * PAIR:UNKNOWN:<TYPE>:<MAC>:<ID>
+   * PAIR:NODE:<TYPE>:<MAC>:<ID>:<ADOPTED|UNKNOWN>:<SEEN|UNSEEN> */
+  bool applyPairLine(const char *line) {
+    if (!line || strncmp(line, "PAIR:", 5) != 0) return false;
+    if (!strncmp(line, "PAIR:STATUS:", 12)) {
+      int setup = 0, adopted = 0, unknown = 0;
+      unsigned remain = 0;
+      if (sscanf(line, "PAIR:STATUS:SETUP=%d:REMAIN=%u:ADOPTED=%d:UNKNOWN=%d",
+                 &setup, &remain, &adopted, &unknown) == 4) {
+        pairKnown_ = true;
+        pairSetup_ = setup != 0;
+        pairRemainSec_ = remain;
+        pairAdopted_ = adopted;
+        pairUnknown_ = unknown;
+        if (unknown == 0) pairUnknownText_[0] = '\0';
+      }
+    } else if (!strncmp(line, "PAIR:UNKNOWN:", 13) ||
+               !strncmp(line, "PAIR:NODE:", 10)) {
+      pairKnown_ = true;
+      const bool isUnknownLine = !strncmp(line, "PAIR:UNKNOWN:", 13);
+      const char *rest = line + (isUnknownLine ? 13 : 10);
+      if (isUnknownLine && pairUnknown_ < 1) pairUnknown_ = 1;
+      if (isUnknownLine || strstr(line, ":UNKNOWN:SEEN")) {
+        /* <TYPE>:<MAC 17 chars>:<ID>... */
+        const char *colon = strchr(rest, ':');
+        if (colon && colon > rest && strlen(colon + 1) > 18) {
+          size_t tn = (size_t)(colon - rest);
+          if (tn >= sizeof(pairUnknownType_)) tn = sizeof(pairUnknownType_) - 1;
+          memcpy(pairUnknownType_, rest, tn);
+          pairUnknownType_[tn] = '\0';
+          const char *idStart = colon + 1 + 17;
+          if (*idStart == ':') idStart++;
+          size_t in = strcspn(idStart, ":");
+          if (in >= sizeof(pairUnknownId_)) in = sizeof(pairUnknownId_) - 1;
+          memcpy(pairUnknownId_, idStart, in);
+          pairUnknownId_[in] = '\0';
+          if (!pairUnknownId_[0]) strncpy(pairUnknownId_, "-", sizeof(pairUnknownId_) - 1);
+        }
+        if (isUnknownLine || !pairUnknownText_[0]) {
+          snprintf(pairUnknownText_, sizeof(pairUnknownText_),
+                   "Unknown %s node talking (%s)",
+                   pairUnknownType_[0] ? pairUnknownType_ : "node",
+                   pairUnknownId_);
+        }
+        if (isUnknownLine) pushOperatorEvent(pairUnknownText_);
+      }
+    }
+    if (page_04_nodes_is_active()) refreshNodesPage();
+    return true;
+  }
+
   void noteStageReply(unsigned long ms) {
     lastStageReplyMs_ = ms;
     stageReplySeen_ = true;
@@ -1745,10 +1797,40 @@ private:
 
   void renderNodesPage() {
     if (!page_04_nodes_is_active()) return;
-    char sum[64];
-    snprintf(sum, sizeof(sum), "FABRIC  |  %u ONLINE  |  5 SPECIALISTS",
-             (unsigned)nodeCount);
+    char sum[128];
+    if (pairKnown_ && pairUnknown_ > 0) {
+      snprintf(sum, sizeof(sum), "WARNING: %d UNKNOWN NODE%s TALKING",
+               pairUnknown_, pairUnknown_ == 1 ? "" : "S");
+    } else if (pairKnown_ && pairSetup_) {
+      snprintf(sum, sizeof(sum), "SETUP MODE %lus  |  ADOPTED %d  |  UNKNOWN %d",
+               (unsigned long)pairRemainSec_, pairAdopted_, pairUnknown_);
+    } else {
+      snprintf(sum, sizeof(sum), "FABRIC  |  %u ONLINE  |  5 SPECIALISTS",
+               (unsigned)nodeCount);
+    }
     page_04_nodes_set_summary(sum);
+    {
+      char pairText[128];
+      if (!pairKnown_) {
+        snprintf(pairText, sizeof(pairText),
+                 "Paired system: waiting for Comms status.");
+      } else if (pairUnknown_ > 0) {
+        snprintf(pairText, sizeof(pairText),
+                 "%.70s\nNot blocked. Setup Mode, then Adopt.",
+                 pairUnknownText_[0] ? pairUnknownText_ : "Unknown node talking.");
+      } else if (pairSetup_) {
+        snprintf(pairText, sizeof(pairText),
+                 "SETUP MODE: %lus left. Adopted %d. Tap ADOPT ALL.",
+                 (unsigned long)pairRemainSec_, pairAdopted_);
+      } else {
+        snprintf(pairText, sizeof(pairText),
+                 "Paired system OK. Adopted %d, unknown %d.",
+                 pairAdopted_, pairUnknown_);
+      }
+      page_04_nodes_set_pair_status(
+          pairText, pairUnknown_ > 0 ? ShowduinoPalette::Warn
+                                     : ShowduinoPalette::Accent);
+    }
 
     const bool audioOn = (audioNodeWire_ != SHOWDUINO_AUDIO_NODE_WIRE_OFFLINE &&
                           audioNodeWire_ != SHOWDUINO_AUDIO_NODE_WIRE_INVALID);
@@ -1891,6 +1973,15 @@ private:
       stageCol = ShowduinoPalette::Danger;
       stageSt = "LINK LOST";
       stageDet = "Stage link lost.\nNode status may be stale.";
+    }
+    if (pairKnown_ && pairUnknown_ > 0) {
+      stageCol = ShowduinoPalette::Warn;
+      stageSt = "UNKNOWN NODE";
+      stageDet = "Unknown sender talking.\nOpen for Setup / Adopt.";
+    } else if (pairKnown_ && pairSetup_) {
+      stageCol = ShowduinoPalette::Warn;
+      stageSt = "SETUP MODE";
+      stageDet = "Adoption window open.\nOpen to adopt nodes.";
     }
     page_04_nodes_set_card(PAGE04_ROLE_STAGE, stageOk, stageSt, stageDet, stageCol);
     (void)stageOk;
@@ -2443,6 +2534,15 @@ private:
   ShowduinoEmergencyNodeWire emergencyNodeWire_ = SHOWDUINO_EMERGENCY_NODE_WIRE_INVALID;
   ShowduinoEmergencyDirectorSheet estopSheet_{};
   bool safetyEstopFault_ = false;
+  /* Paired-system Stage 1 (Comms PAIR:* lines). */
+  bool pairKnown_ = false;
+  bool pairSetup_ = false;
+  uint32_t pairRemainSec_ = 0;
+  int pairAdopted_ = 0;
+  int pairUnknown_ = 0;
+  char pairUnknownText_[96] = "";
+  char pairUnknownType_[16] = "";
+  char pairUnknownId_[24] = "-";
   char emergencySourceKind_[12] = "";
   char emergencySourceId_[16] = "";
   char emergencySourceName_[20] = "";
@@ -2833,7 +2933,29 @@ private:
       return;
     }
     if (command == PAGE04_CMD_STATUS) {
-      if (commandCallback) commandCallback("STATUS:REQUEST");
+      if (commandCallback) {
+        commandCallback("PAIR:STATUS");
+        commandCallback("STATUS:REQUEST");
+      }
+      return;
+    }
+    if (command == PAGE04_CMD_PAIR_SETUP) {
+      if (commandCallback) {
+        commandCallback(pairSetup_ ? "PAIR:SETUP:STOP" : "PAIR:SETUP:START");
+      }
+      return;
+    }
+    if (command == PAGE04_CMD_PAIR_ADOPT_ALL) {
+      if (commandCallback) commandCallback("PAIR:ADOPT:ALL");
+      return;
+    }
+    if (command == PAGE04_CMD_PAIR_IDENTIFY) {
+      if (commandCallback && pairUnknownType_[0]) {
+        char cmd[64];
+        snprintf(cmd, sizeof(cmd), "PAIR:IDENTIFY:%s:%s",
+                 pairUnknownType_, pairUnknownId_);
+        commandCallback(cmd);
+      }
       return;
     }
     if (command == PAGE04_CMD_AUDIO_TEST) {

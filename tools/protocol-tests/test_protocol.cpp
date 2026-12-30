@@ -26,6 +26,7 @@
 #include "showduino_emergency_node.h"
 #include "showduino_update_manager.h"
 #include "showduino_legacy_strings.h"
+#include "showduino_paired_system.h"
 
 static int g_failures = 0;
 
@@ -367,6 +368,66 @@ int main() {
   expect_eq_int(showduino_pixel_boot_count(10, 512), 10, "ten remains ten");
   expect_eq_int(showduino_pixel_boot_count(100, 512), 100, "larger commissioned line retained");
   expect_eq_int(showduino_pixel_boot_count(513, 512), 10, "invalid saved count falls back");
+  {
+    /* Paired-system Stage 1: observe + warn, adoption only in Setup Mode. */
+    ShowduinoPairedRegistry reg;
+    showduino_paired_init(&reg);
+    const uint8_t macA[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01};
+    const uint8_t macB[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x02};
+    ShowduinoPairedNode *node = nullptr;
+    expect(showduino_paired_note_sender(&reg, "PIXEL", macA, "LED-01", 1000, &node) ==
+               SHOWDUINO_PAIRED_NEW_UNKNOWN,
+           "paired: first unknown sender warns as new");
+    expect(showduino_paired_note_sender(&reg, "PIXEL", macA, "LED-01", 2000, nullptr) ==
+               SHOWDUINO_PAIRED_UNKNOWN,
+           "paired: repeat unknown sender still unknown, not blocked");
+    expect(showduino_paired_unknown_active_count(&reg, 2000) == 1,
+           "paired: unknown active count");
+    expect(showduino_paired_adopt(&reg, "PIXEL", macA, 2000) == 0,
+           "paired: adoption refused outside Setup Mode");
+    showduino_paired_setup_start(&reg, 2000, 120000);
+    expect(showduino_paired_setup_active(&reg, 3000) == 1,
+           "paired: setup mode active");
+    expect(showduino_paired_adopt(&reg, "PIXEL", macA, 3000) == 1,
+           "paired: one-tap adopt inside Setup Mode");
+    expect(showduino_paired_note_sender(&reg, "PIXEL", macA, "LED-01", 4000, nullptr) ==
+               SHOWDUINO_PAIRED_KNOWN,
+           "paired: adopted node is known");
+    expect(showduino_paired_note_sender(&reg, "MOSFET", macB, "MOSFET-02", 4000, nullptr) ==
+               SHOWDUINO_PAIRED_NEW_UNKNOWN,
+           "paired: second unknown warns");
+    expect(showduino_paired_adopt_all_seen(&reg, 5000) == 1,
+           "paired: adopt-all-seen adopts talking unknowns");
+    expect(showduino_paired_adopted_count(&reg) == 2,
+           "paired: adopted count");
+    expect(showduino_paired_setup_active(&reg, 2000 + 120000) == 0,
+           "paired: setup mode auto-expires");
+    expect(showduino_paired_setup_remaining_ms(&reg, 2000 + 120001) == 0,
+           "paired: expired setup has no remaining time");
+    /* Same MAC, different claimed type = separate visible identity. */
+    expect(showduino_paired_note_sender(&reg, "LAMP", macA, "", 6000, nullptr) ==
+               SHOWDUINO_PAIRED_NEW_UNKNOWN,
+           "paired: same MAC claiming another type is unknown");
+    /* Restore persisted adopted node, unseen until it talks. */
+    ShowduinoPairedRegistry reg2;
+    showduino_paired_init(&reg2);
+    expect(showduino_paired_restore_adopted(&reg2, "PIXEL", macA, "LED-01") == 1,
+           "paired: restore adopted");
+    expect(showduino_paired_unknown_active_count(&reg2, 1000) == 0,
+           "paired: restored unseen node is not an unknown warning");
+    expect(showduino_paired_note_sender(&reg2, "PIXEL", macA, "LED-01", 1000, nullptr) ==
+               SHOWDUINO_PAIRED_KNOWN,
+           "paired: restored node known when it talks");
+    uint8_t parsed[6];
+    expect(showduino_paired_mac_parse("AA:BB:CC:DD:EE:01", parsed) == 1 &&
+               memcmp(parsed, macA, 6) == 0,
+           "paired: MAC parse");
+    expect(showduino_paired_mac_parse("not-a-mac", parsed) == 0,
+           "paired: bad MAC rejected");
+    expect(showduino_paired_mac_parse("00:00:00:00:00:00", parsed) == 0,
+           "paired: zero MAC rejected");
+  }
+
   if (g_failures == 0) {
     std::printf("All tests passed.\n");
     return 0;

@@ -5,6 +5,7 @@
 #include "WebAssets.h"
 #include "../EspNowTransport.h"
 #include "../ProtocolBridge.h"
+#include "../NodeIdentity.h"
 #include "../CommsUart.h"
 #include "../status/CommsStatusRgb.h"
 #include "../network/CommsGateway.h"
@@ -117,6 +118,12 @@ static void handleApiComms() {
   json += "  \"emergencyNodeSeen\": " + String(espNowTransportHaveEmergencyNode() ? "true" : "false") + ",\n";
   json += "  \"emergencyNodeCount\": " + String((unsigned)espNowTransportEmergencyNodeCount()) + ",\n";
   json += "  \"emergencyUpdatePolicy\": \"ONE_AT_A_TIME\",\n";
+  json += "  \"emergencyKnown\": " + String(protocolBridgeEmergencyKnown() ? "true" : "false") + ",\n";
+  json += "  \"emergencyActive\": " + String(protocolBridgeEmergencyActive() ? "true" : "false") + ",\n";
+  json += "  \"pairedSetupActive\": " + String(nodeIdentitySetupActive() ? "true" : "false") + ",\n";
+  json += "  \"pairedSetupRemainingSec\": " + String((unsigned)(nodeIdentitySetupRemainingMs() / 1000UL)) + ",\n";
+  json += "  \"pairedAdoptedCount\": " + String(nodeIdentityAdoptedCount()) + ",\n";
+  json += "  \"pairedUnknownActiveCount\": " + String(nodeIdentityUnknownActiveCount()) + ",\n";
   json += "  \"statusRgb\": {\n";
   json += "    \"state\": \"" + String(commsStatusRgbStateName()) + "\",\n";
   json += "    \"colour\": \"" + String(commsStatusRgbColourName()) + "\",\n";
@@ -173,10 +180,21 @@ static bool webCommandAllowed(const String &cmd) {
       cmd == "TIME:REQUEST") {
     return true;
   }
-#if !defined(SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR) || SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR
-  // P4 validates the pending request, physical inputs and explicit confirmation.
-  if (cmd == "EMERGENCY:CLEAR" || cmd == "EMERGENCY:CLEAR_CONFIRM" ||
-      cmd == "EMERGENCY:CLEAR_CANCEL") {
+#if defined(SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR) && SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR
+  // Opt-in only, and never behind the default AP password without a
+  // control token (N-04). P4 still validates the pending request,
+  // physical inputs and explicit confirmation.
+#ifdef SHOWDUINO_WEBUI_CONTROL_TOKEN
+  const bool clearCredentialOk =
+      (SHOWDUINO_WEBUI_CONTROL_TOKEN[0] != '\0') ||
+      (strcmp(SHOWDUINO_WEBUI_AP_PASSWORD, "showduino") != 0);
+#else
+  const bool clearCredentialOk =
+      (strcmp(SHOWDUINO_WEBUI_AP_PASSWORD, "showduino") != 0);
+#endif
+  if (clearCredentialOk &&
+      (cmd == "EMERGENCY:CLEAR" || cmd == "EMERGENCY:CLEAR_CONFIRM" ||
+       cmd == "EMERGENCY:CLEAR_CANCEL")) {
     return true;
   }
 #endif
