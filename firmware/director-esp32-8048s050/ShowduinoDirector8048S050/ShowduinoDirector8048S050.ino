@@ -104,6 +104,13 @@ unsigned long bootMs = 0;
 
 uint8_t linkState = LINK_SEARCHING;
 bool emergencyLocked = false;
+/* Audit D-04: a Director E-STOP is only "confirmed" when Stage says so
+ * (ACK:EMERGENCY:STOP or STATE:EMERGENCY:ACTIVE). Until then the local
+ * latch is held and shown as unconfirmed; we retry while the link is
+ * down and reconcile from the Stage snapshot when it returns. Clearing
+ * still needs the healthy loop + two-stage confirmation. No local clear. */
+bool emergencyStopUnconfirmed = false;
+unsigned long lastEmergencyStopRetryMs = 0;
 bool espNowReady = false;
 bool linkLostLogged = false;
 bool syncRequested = false;
@@ -401,8 +408,47 @@ void handleStageLine(String line) {
   linkLostLogged = false;
   ui.noteStageReply(lastStageReplyMs);
 
-  // Any valid Stage reply proves the link is alive (reconnects from DISCONNECTED).
-  applyLinkState(LINK_READY);
+  /* Link proof: only a recognisable Stage line promotes the link to READY.
+   * Garbage on the wire used to count as a healthy link (audit). */
+  {
+    static const char *kStagePrefixes[] = {
+      "SHOWDUINO", "FW:", "PROTO:", "READY", "STATE:", "SHOW:", "TIME:",
+      "OK:", "ACK:", "ERR:", "AUDIO", "AMBIENCE:", "NODE", "ESTOP",
+      "EMERGENCY:", "SNAPSHOT:", "BOOT:", "DMX:", "PIXELS:", "ETHERNET:",
+      "E131:", "IO:", "SD:", "LAMP", "MOSFET", "PLUGIN:", "DESK:",
+      "UNSUPPORTED:", "REJECTED:", "STATUS:", "HEARTBEAT", "INPUTS:",
+      "PRODUCTION:", "UPDATE:", "RELAY", "ACCEPTED:", "FAILED:",
+      "DIRECTOR:", "NET:", "PIXEL", "STORAGE:", "COMMS", "GATEWAY",
+      "SUE", "WIFI", "DIAG:", "CUE", "TL:", "WEB", "OTA",
+    };
+    bool recognised = false;
+    for (const char *prefix : kStagePrefixes) {
+      if (line.startsWith(prefix)) { recognised = true; break; }
+    }
+    if (recognised) {
+      applyLinkState(LINK_READY);
+    } else {
+      ui.appendLog("Ignored unrecognised Stage line: " + line);
+      return;
+    }
+  }
+
+  if (line.startsWith("PROTO:") && line != "PROTO:1") {
+    ui.appendLog("Stage protocol mismatch: " + line + " (Director speaks PROTO:1)");
+    ui.showOperatorNotice("Stage protocol mismatch - update firmware");
+  }
+
+  if (line == "ACK:EMERGENCY:STOP" ||
+      line == SHOWDUINO_LEGACY_STATUS_ELOCKED ||
+      line == String(SHOWDUINO_WIRE_STATE_EMERGENCY_PREFIX) + SHOWDUINO_WIRE_EMERGENCY_ACTIVE) {
+    if (emergencyStopUnconfirmed) {
+      emergencyStopUnconfirmed = false;
+      ui.appendLog("STOP confirmed by Stage");
+      ui.pushOperatorEvent("STOP confirmed by Stage");
+    }
+    gDirectorEmergencyScreen.setStopConfirmation(
+        DirectorEmergencyScreen::StopConfirmation::Confirmed);
+  }
 
   /* HELLO / sendCapabilities tokens. TIME:READY|UNSYNCED must not be treated as SUE clock. */
   if (line == "TIME:READY" || line == "TIME:UNSYNCED") {
@@ -532,6 +578,7 @@ void handleStageLine(String line) {
       onEmergencyActivatedDirectorUx();
     }
     if (!nowLocked) emergencyClearFlow.cancel();
+    if (!nowLocked) emergencyStopUnconfirmed = false;
     emergencyLocked = nowLocked;
     ui.markEmergencyStateFromStage();
     ui.setEmergencyLocked(emergencyLocked);
@@ -676,6 +723,7 @@ void handleStageLine(String line) {
   }
   if (line == SHOWDUINO_LEGACY_STATUS_ECLEARED) {
     emergencyClearFlow.cancel();
+    emergencyStopUnconfirmed = false;
     emergencyLocked = false;
     ui.markEmergencyStateFromStage();
     ui.setEmergencyLocked(false);
@@ -739,6 +787,7 @@ void handleStageLine(String line) {
       if (unknownBurst > 1) {
         ui.appendLog(String("Stage unknown-command burst x") + String(unknownBurst));
       }
+      ui.showOperatorNotice("Stage did not understand that command");
       unknownBurst = 0;
     }
     return;
@@ -795,10 +844,34 @@ void handleStageLine(String line) {
   /* Do NOT treat ACK:RELAY / OK:RELAY as confirmed Stage 3 state.
      Confirmed display comes only from STATE:RELAY. */
 
+  /* Visible rejections (correspondence audit): a refused command must say
+   * so on screen in plain English, not just in the log. */
+  {
+    const char *notice = nullptr;
+    if (line.startsWith("SHOW:") && line.indexOf(":REJECTED") > 0)
+      notice = "Stage refused that show command - see log for reason";
+    else if (line.startsWith("REJECTED:SHOW:"))
+      notice = "Stage refused that show command - see log for reason";
+    else if (line.startsWith("SHOW:FAILED"))
+      notice = "Show failed on Stage - see log for reason";
+    else if (line.startsWith("AUDIO:NODE:REJECTED") ||
+             line.startsWith("ERR:AUDIO:NODE:") ||
+             line.startsWith("REJECTED:AUDIO:NODE:"))
+      notice = "Audio Node refused that command - see log for reason";
+    else if (line.startsWith("AUDIO:EXEC:UNVERIFIED"))
+      notice = "Audio cue not verified by the Audio Node";
+    else if (line.startsWith("UNSUPPORTED:"))
+      notice = "Stage does not support that command";
+    if (notice) {
+      ui.appendLog("Stage reply: " + line);
+      ui.showOperatorNotice(notice);
+    }
+  }
+
   if (line.startsWith(SHOWDUINO_WIRE_UNSUPPORTED_PREFIX) ||
       line.startsWith(SHOWDUINO_WIRE_NOT_IMPLEMENTED_PREFIX) ||
       line.startsWith(SHOWDUINO_WIRE_NODE_UNAVAILABLE_PREFIX)) {
-    /* Log only - honest failure paths */
+    /* Also logged above / in operator log - honest failure paths */
   }
 
   if (!isQuietLinkTraffic(line)) {
@@ -856,6 +929,16 @@ bool sendToStage(const String &command) {
     if (!emergencyLocked) onEmergencyActivatedDirectorUx();
     emergencyLocked = true;
     ui.setEmergencyLocked(true);
+    /* Held locally until Stage confirms. Never claim a Stage emergency
+     * the P4 has not acknowledged (audit D-04). */
+    emergencyStopUnconfirmed = true;
+    lastEmergencyStopRetryMs = millis();
+    gDirectorEmergencyScreen.setStopConfirmation(
+        DirectorEmergencyScreen::StopConfirmation::Unconfirmed);
+    if (!sent) {
+      ui.appendLog("STOP not sent - Stage link down, emergency held locally");
+      ui.pushOperatorEvent("STOP NOT confirmed - Stage link down");
+    }
   } else if (command == SHOWDUINO_LEGACY_EMERGENCY_CLEAR) {
     Serial.println("[E-Stop] TX EMERGENCY:CLEAR request to Stage");
   } else if (command == SHOWDUINO_LEGACY_EMERGENCY_CLEAR_CONFIRM) {
@@ -1417,6 +1500,7 @@ void handleUiCommand(const String &command) {
   }
   if (command.startsWith("AUDIO:") &&
       !command.startsWith("AUDIO:NODE:") &&
+      !command.startsWith("AUDIO:SYSTEM:VOLUME") &&
       command != "AUDIO:LOCAL:STOP" && command != "AUDIO:STOP" &&
       !command.startsWith("AUDIO:LOCAL:PLAY:") &&
       !command.startsWith("AUDIO:PLAY:")) {
@@ -1795,6 +1879,15 @@ void loop() {
   // Service incoming state and heartbeats before display rendering.
   readEspNowReplies();
   readStageSerial();
+  /* D-04: retry an unconfirmed STOP while the link is down. EMERGENCY:STOP
+   * is idempotent on the P4 (already-latched is recorded, outputs unchanged).
+   * Once Stage replies, snapshot reconciliation decides - we do not fight a
+   * Stage-authoritative clear by re-asserting from here. */
+  if (emergencyStopUnconfirmed && emergencyLocked &&
+      linkState != LINK_READY &&
+      (unsigned long)(millis() - lastEmergencyStopRetryMs) >= 2000UL) {
+    sendToStage(SHOWDUINO_LEGACY_EMERGENCY_STOP);
+  }
   sendHeartbeatIfDue();
   sendHelloIfNeeded();
   ui.serviceNodeUpdates();

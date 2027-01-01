@@ -680,6 +680,9 @@ static void handleEmergencyClearCancel() {
 void sendCapabilities() {
   sendCommandReply("SHOWDUINO_STAGE_ENGINE");
   sendCommandReply(String("FW:") + SHOWDUINO_P4_FIRMWARE_VERSION);
+  /* Minimal version handshake (correspondence audit): Director checks this
+   * and warns on mismatch instead of failing as silent link-down. */
+  sendCommandReply("PROTO:1");
   sendCommandReply("DMX:PLANNED");
   sendCommandReply(showPixelsReady() ? "PIXELS:READY" : "PIXELS:FAULT");
   sendCommandReply(showNetworkLive().hasIp ? "ETHERNET:ONLINE" : "ETHERNET:OFFLINE");
@@ -1291,7 +1294,14 @@ void handleShowCommand(const String &command) {
     return;
   }
 
-  sendCommandReply("OK:SHOW:COMMAND_RECEIVED");
+  /* No fake ack: an unknown SHOW command did nothing, so say so
+   * (correspondence audit). Director surfaces this to the operator. */
+  {
+    String reply = "ERR:UNKNOWN_COMMAND:";
+    reply += command;
+    if (reply.length() > 80) reply = reply.substring(0, 80);
+    sendCommandReply(reply);
+  }
 }
 
 void handleAudioCommand(const String &command) {
@@ -1510,6 +1520,8 @@ static void dispatchCommand(const String &command) {
     triggerEmergency(sCmdSource == CommandSource::LocalUsb
                          ? EmergencySource::LocalUsb
                          : EmergencySource::Remote);
+    /* Delivery proof for the Director (audit D-04), incl. already-latched. */
+    sendCommandReply("ACK:EMERGENCY:STOP");
     return;
   }
 
@@ -1519,6 +1531,8 @@ static void dispatchCommand(const String &command) {
     triggerEmergency(sCmdSource == CommandSource::LocalUsb
                          ? EmergencySource::LocalUsb
                          : EmergencySource::Remote);
+    /* Delivery proof for the Director (audit D-04), incl. already-latched. */
+    sendCommandReply("ACK:EMERGENCY:STOP");
     return;
   }
 

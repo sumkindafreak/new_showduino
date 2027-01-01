@@ -19,7 +19,7 @@ static const int16_t kStripH = 44;
 static const int16_t kStripY = (int16_t)(kHeaderY + kHeaderH + OS_GAP);
 static const int16_t kGridY = (int16_t)(kStripY + kStripH + 8);
 static const int16_t kSheetW = 760;
-static const int16_t kSheetH = 338;
+static const int16_t kSheetH = 296; /* audit D-05: 98+296=394, clear of dock */
 static const uint8_t kActionMax = 10;
 
 struct Page08Card {
@@ -424,7 +424,7 @@ static void build_sheet(lv_obj_t *parent) {
     const int16_t row = (int16_t)(i / 4);
     lv_obj_t *btn = lv_button_create(s_sheet);
     lv_obj_remove_style_all(btn);
-    lv_obj_set_pos(btn, 16 + col * 184, 178 + row * 50);
+    lv_obj_set_pos(btn, 16 + col * 184, 150 + row * 46);
     lv_obj_set_size(btn, 172, 42);
     lv_obj_set_style_radius(btn, OS_BTN_RADIUS, 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);

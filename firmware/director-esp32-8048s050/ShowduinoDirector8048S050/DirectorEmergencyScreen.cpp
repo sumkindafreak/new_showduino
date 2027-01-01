@@ -90,6 +90,7 @@ void DirectorEmergencyScreen::setLatchActive(bool active, uint32_t nowMs) {
   latchActive_ = active;
   if (active && !was) {
     clearFailed_ = false;
+    stopConfirmation_ = StopConfirmation::Unknown;
     physicalAsserted_ = false;
     awaitingStage_ = false;
     if (activeSinceMs_ == 0) activeSinceMs_ = nowMs;
@@ -152,6 +153,12 @@ void DirectorEmergencyScreen::noteClearRequested(uint32_t nowMs) {
   }
 }
 
+void DirectorEmergencyScreen::setStopConfirmation(StopConfirmation state) {
+  if (stopConfirmation_ == state) return;
+  stopConfirmation_ = state;
+  if (visible_) { refreshCopy(); refreshStatus(); }
+}
+
 void DirectorEmergencyScreen::noteClearFailed() {
   noteClearCancelled();
   clearFailed_ = true;
@@ -181,6 +188,7 @@ void DirectorEmergencyScreen::noteClearCancelled() {
 
 void DirectorEmergencyScreen::enterClearedHold(uint32_t nowMs) {
   clearFailed_ = false;
+  stopConfirmation_ = StopConfirmation::Unknown;
   awaitingStage_ = false;
   physicalAsserted_ = false;
   latchActive_ = false;
@@ -451,6 +459,16 @@ void DirectorEmergencyScreen::refreshCopy() {
   }
 
   lv_label_set_text(title_, "EMERGENCY STOP");
+  if (stopConfirmation_ == StopConfirmation::Unconfirmed) {
+    lv_obj_set_style_text_color(subtitle_, lv_color_hex(COL_WARN), 0);
+    lv_label_set_text(subtitle_, "STOP NOT CONFIRMED BY STAGE");
+    lv_label_set_text(explain_,
+        "Emergency is held on this Director. The Stage link is down, so the "
+        "STOP has not been confirmed by the Stage Engine. Check the link. "
+        "Clearing still needs Stage confirmation - there is no local clear.");
+    lv_label_set_text(sourceLabel_, "STOP SENT, NOT CONFIRMED - LINK DOWN");
+    return;
+  }
   lv_obj_set_style_text_color(subtitle_, lv_color_hex(COL_DANGER), 0);
   if (source_ == Source::Wireless) {
     lv_label_set_text(subtitle_,
@@ -489,6 +507,17 @@ void DirectorEmergencyScreen::refreshStatus() {
              "EMERGENCY ACTIVE    SHOW: STOPPED    OUTPUTS: EMERGENCY STATE");
     snprintf(secondary, sizeof(secondary), "%s    %s    SHOW: %s",
              physical, linkText(linkState_), showName_);
+  }
+  if (phase_ != Phase::ClearedHold &&
+      stopConfirmation_ == StopConfirmation::Unconfirmed) {
+    snprintf(primary, sizeof(primary),
+             "EMERGENCY HELD LOCALLY    STOP NOT CONFIRMED BY STAGE");
+    snprintf(secondary, sizeof(secondary),
+             "CHECK STAGE LINK    CLEAR NEEDS STAGE CONFIRMATION");
+  } else if (phase_ != Phase::ClearedHold &&
+             stopConfirmation_ == StopConfirmation::Confirmed) {
+    snprintf(secondary, sizeof(secondary), "STOP CONFIRMED BY STAGE    %s",
+             linkText(linkState_));
   }
   lv_label_set_text(statusPrimary_, primary);
   lv_label_set_text(statusSecondary_, clearFailed_ ? "STAGE CLEARANCE NOT CONFIRMED - press CLEAR EMERGENCY to retry" : secondary);

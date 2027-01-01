@@ -215,8 +215,10 @@ void page_lamp_node_create(lv_obj_t *parent, page_lamp_command_fn command_cb) {
 
   lv_obj_t *left = lv_obj_create(parent);
   lv_obj_remove_style_all(left);
-  lv_obj_set_pos(left, 16, 64);
-  lv_obj_set_size(left, 380, 200);
+  /* Audit D-01: panels start below the header so BACK/title/chips stay
+   * visible and tappable; every panel ends at or above y=394 (dock). */
+  lv_obj_set_pos(left, 16, 98);
+  lv_obj_set_size(left, 380, 168);
   lv_obj_set_style_radius(left, 10, 0);
   lv_obj_set_style_bg_opa(left, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(left, lv_color_hex(ShowduinoPalette::PanelRaised), 0);
@@ -231,22 +233,22 @@ void page_lamp_node_create(lv_obj_t *parent, page_lamp_command_fn command_cb) {
 
   s.state_lab = lv_label_create(left);
   lv_label_set_text(s.state_lab, "OFF");
-  lv_obj_set_pos(s.state_lab, 16, 44);
+  lv_obj_set_pos(s.state_lab, 16, 36);
   lv_obj_set_style_text_font(s.state_lab, &lv_font_montserrat_28, 0);
   lv_obj_set_style_text_color(s.state_lab, lv_color_hex(ShowduinoPalette::Text), 0);
 
-  s.btn_ignite = make_btn(left, "IGNITE", 16, 100, 160, 56, PAGE_LAMP_CMD_IGNITE, false);
-  s.btn_extinguish = make_btn(left, "EXTINGUISH", 192, 100, 160, 56, PAGE_LAMP_CMD_EXTINGUISH, true);
+  s.btn_ignite = make_btn(left, "IGNITE", 16, 84, 160, 48, PAGE_LAMP_CMD_IGNITE, false);
+  s.btn_extinguish = make_btn(left, "EXTINGUISH", 192, 84, 160, 48, PAGE_LAMP_CMD_EXTINGUISH, true);
   s.feedback = lv_label_create(left);
   lv_label_set_text(s.feedback, " ");
-  lv_obj_set_pos(s.feedback, 16, 168);
+  lv_obj_set_pos(s.feedback, 16, 140);
   lv_obj_set_width(s.feedback, 340);
   lv_obj_set_style_text_color(s.feedback, lv_color_hex(ShowduinoPalette::Muted), 0);
 
   lv_obj_t *right = lv_obj_create(parent);
   lv_obj_remove_style_all(right);
-  lv_obj_set_pos(right, 408, 64);
-  lv_obj_set_size(right, 376, 200);
+  lv_obj_set_pos(right, 408, 98);
+  lv_obj_set_size(right, 376, 168);
   lv_obj_set_style_radius(right, 10, 0);
   lv_obj_set_style_bg_opa(right, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(right, lv_color_hex(ShowduinoPalette::PanelRaised), 0);
@@ -267,18 +269,18 @@ void page_lamp_node_create(lv_obj_t *parent, page_lamp_command_fn command_cb) {
     const int col = i % 2;
     lv_obj_t *k = lv_label_create(right);
     lv_label_set_text(k, sk[i]);
-    lv_obj_set_pos(k, 16 + col * 180, 44 + row * 44);
+    lv_obj_set_pos(k, 16 + col * 180, 40 + row * 40);
     lv_obj_set_style_text_color(k, lv_color_hex(ShowduinoPalette::Muted), 0);
     s.sensor_vals[i] = lv_label_create(right);
     lv_label_set_text(s.sensor_vals[i], "--");
-    lv_obj_set_pos(s.sensor_vals[i], 16 + col * 180, 64 + row * 44);
+    lv_obj_set_pos(s.sensor_vals[i], 16 + col * 180, 58 + row * 40);
     lv_obj_set_style_text_color(s.sensor_vals[i], lv_color_hex(ShowduinoPalette::Text), 0);
   }
 
   lv_obj_t *botL = lv_obj_create(parent);
   lv_obj_remove_style_all(botL);
-  lv_obj_set_pos(botL, 16, 276);
-  lv_obj_set_size(botL, 380, 140);
+  lv_obj_set_pos(botL, 16, 274);
+  lv_obj_set_size(botL, 380, 120);
   lv_obj_set_style_radius(botL, 10, 0);
   lv_obj_set_style_bg_opa(botL, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(botL, lv_color_hex(ShowduinoPalette::PanelRaised), 0);
@@ -290,15 +292,15 @@ void page_lamp_node_create(lv_obj_t *parent, page_lamp_command_fn command_cb) {
   lv_label_set_text(blt, "JEWEL / FLAME");
   lv_obj_set_pos(blt, 16, 10);
   lv_obj_set_style_text_color(blt, lv_color_hex(ShowduinoPalette::Muted), 0);
-  s.btn_jewel = make_btn(botL, "JEWEL TEST", 16, 40, 110, 44, PAGE_LAMP_CMD_JEWEL_TEST, false);
-  s.btn_flame = make_btn(botL, "FLAME TEST", 136, 40, 110, 44, PAGE_LAMP_CMD_FLAME_TEST, false);
-  s.btn_off = make_btn(botL, "OFF", 256, 40, 100, 44, PAGE_LAMP_CMD_OFF, true);
-  s.btn_refresh = make_btn(botL, "REFRESH", 16, 92, 110, 36, PAGE_LAMP_CMD_REFRESH, false);
+  s.btn_jewel = make_btn(botL, "JEWEL TEST", 16, 36, 110, 40, PAGE_LAMP_CMD_JEWEL_TEST, false);
+  s.btn_flame = make_btn(botL, "FLAME TEST", 136, 36, 110, 40, PAGE_LAMP_CMD_FLAME_TEST, false);
+  s.btn_off = make_btn(botL, "OFF", 256, 36, 100, 40, PAGE_LAMP_CMD_OFF, true);
+  s.btn_refresh = make_btn(botL, "REFRESH", 16, 84, 110, 32, PAGE_LAMP_CMD_REFRESH, false);
 
   lv_obj_t *botR = lv_obj_create(parent);
   lv_obj_remove_style_all(botR);
-  lv_obj_set_pos(botR, 408, 276);
-  lv_obj_set_size(botR, 376, 140);
+  lv_obj_set_pos(botR, 408, 274);
+  lv_obj_set_size(botR, 376, 120);
   lv_obj_set_style_radius(botR, 10, 0);
   lv_obj_set_style_bg_opa(botR, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(botR, lv_color_hex(ShowduinoPalette::PanelRaised), 0);
@@ -310,10 +312,10 @@ void page_lamp_node_create(lv_obj_t *parent, page_lamp_command_fn command_cb) {
   lv_label_set_text(brt, "AUDIO");
   lv_obj_set_pos(brt, 16, 10);
   lv_obj_set_style_text_color(brt, lv_color_hex(ShowduinoPalette::Muted), 0);
-  s.btn_flick = make_btn(botR, "FLICK", 16, 40, 80, 44, PAGE_LAMP_CMD_AUDIO_FLICK, false);
-  s.btn_ignaud = make_btn(botR, "IGNITION", 104, 40, 100, 44, PAGE_LAMP_CMD_AUDIO_IGNITE, false);
-  s.btn_loop = make_btn(botR, "FLAME LOOP", 212, 40, 140, 44, PAGE_LAMP_CMD_AUDIO_LOOP, false);
-  s.btn_astop = make_btn(botR, "STOP", 16, 92, 100, 36, PAGE_LAMP_CMD_AUDIO_STOP, true);
+  s.btn_flick = make_btn(botR, "FLICK", 16, 36, 80, 40, PAGE_LAMP_CMD_AUDIO_FLICK, false);
+  s.btn_ignaud = make_btn(botR, "IGNITION", 104, 36, 100, 40, PAGE_LAMP_CMD_AUDIO_IGNITE, false);
+  s.btn_loop = make_btn(botR, "FLAME LOOP", 212, 36, 140, 40, PAGE_LAMP_CMD_AUDIO_LOOP, false);
+  s.btn_astop = make_btn(botR, "STOP", 16, 84, 100, 32, PAGE_LAMP_CMD_AUDIO_STOP, true);
 
   paint();
 }

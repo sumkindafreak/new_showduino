@@ -19,7 +19,7 @@ static const int16_t kCardH = 118;
 static const int16_t kCardGap = 8;
 static const int16_t kStripH = 44;
 static const int16_t kSheetW = 760;
-static const int16_t kSheetH = 360;
+static const int16_t kSheetH = 296; /* audit D-05: 98+296=394, clear of dock */
 static const uint8_t kActionMax = 4;
 
 struct Page04Card {
