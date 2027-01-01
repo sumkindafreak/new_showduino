@@ -170,9 +170,7 @@ static inline const char *director_audio_pending_text(DirectorAudioPending p) {
 
 static inline bool director_audio_has_cap(const DirectorAudioNodeControl *m, const char *cap) {
   if (!m || !cap) return false;
-  if (!m->caps[0]) {
-    return strcmp(cap, "MP3") != 0 && strcmp(cap, "MIC") != 0 && strcmp(cap, "RECORD") != 0;
-  }
+  if (!m->caps[0]) return false; /* deny until the node reports capabilities */
   return strstr(m->caps, cap) != nullptr;
 }
 

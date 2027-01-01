@@ -243,12 +243,13 @@ static void build_card(Page04Role role, int16_t col, int16_t row) {
   lv_label_set_text(c->detail, c->idle_detail);
   lv_obj_set_pos(c->detail, 12, 68);
   lv_obj_set_width(c->detail, kCardW - 24);
-  lv_label_set_long_mode(c->detail, LV_LABEL_LONG_WRAP);
+  lv_obj_set_height(c->detail, 26);
+  lv_label_set_long_mode(c->detail, LV_LABEL_LONG_CLIP);
   lv_obj_set_style_text_font(c->detail, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(c->detail, lv_color_hex(ShowduinoPalette::Muted), 0);
 
   c->open_hint = lv_label_create(c->panel);
-  lv_label_set_text(c->open_hint, "SETTINGS  >");
+  lv_label_set_text(c->open_hint, role == PAGE04_ROLE_MOSFET ? "OUTPUTS  >" : "SETTINGS  >");
   lv_obj_set_pos(c->open_hint, 12, 96);
   lv_obj_set_style_text_font(c->open_hint, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(c->open_hint, lv_color_hex(ShowduinoPalette::Accent), 0);
@@ -470,11 +471,8 @@ static void fill_sheet(void) {
       set_action(0, "REFRESH", PAGE04_CMD_STATUS, true, false);
       break;
     case PAGE04_ROLE_MOSFET:
-      hint = "Four powered outputs. P4 owns theatrical levels; ALL OFF is always available. IDENTIFY blinks local status pixels only.";
+      hint = "MOSFET controls live on Outputs.";
       avail = c->present ? "" : "No compatible MOSFET Node detected.";
-      set_action(0, "REFRESH", PAGE04_CMD_MOSFET_STATUS, true, false);
-      set_action(1, "ALL OFF", PAGE04_CMD_MOSFET_ALL_OFF, c->present != 0, true);
-      set_action(2, "IDENTIFY", PAGE04_CMD_MOSFET_IDENTIFY, c->present != 0, false);
       break;
     case PAGE04_ROLE_DMX:
       hint = "Dedicated DMX universe. Role reserved.";

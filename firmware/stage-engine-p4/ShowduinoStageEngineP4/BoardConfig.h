@@ -382,7 +382,6 @@
 #define PATH_E131_CONFIG               "/showduino/config/e131.json"
 #define PATH_PIXELS_CONFIG             "/showduino/config/pixels.json"
 #define PATH_NODES_CONFIG              "/showduino/config/nodes.json"
-#define PATH_DIRECTOR_CONFIG           "/showduino/config/director.json"
 #define PATH_PRODUCTIONS               "/showduino/productions"
 #define PATH_ASSETS                    "/showduino/assets"
 #define PATH_LOGS                      "/showduino/logs"

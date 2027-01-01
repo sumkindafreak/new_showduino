@@ -400,7 +400,10 @@ bool touchLvglSaveCalibration(const ShowduinoTouchCalibrationRecord &rec) {
 }
 
 bool touchLvglResetCalibration() {
-  touchCalibrationStoreErase();
+  if (!touchCalibrationStoreErase()) {
+    Serial.println("[TouchCal] erase FAILED - saved calibration may return next boot");
+    return false;
+  }
   applyFactoryMode();
   Serial.println("[TouchCal] reset to factory");
   return true;

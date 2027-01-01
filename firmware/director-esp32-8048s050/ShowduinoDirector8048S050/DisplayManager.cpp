@@ -31,16 +31,12 @@ const char *DisplayManager::commandButtonLabel(const char *command) {
   if (!strcmp(command, "SCREEN:SHOWS")) return "SHOWS";
   if (!strcmp(command, "SCREEN:SETTINGS")) return "SETTINGS";
   if (!strcmp(command, "SCREEN:LOGS")) return "LOGS";
-  if (!strcmp(command, "UI:LOCK:UNLOCK")) return "UNLOCK";
-  if (!strcmp(command, "UI:LOCK:CONFIRM")) return "CONFIRM";
-  if (!strcmp(command, "UI:LOCK:CANCEL")) return "CANCEL";
   if (!strcmp(command, "UI:NET:RETRY")) return "RETRY";
   if (!strcmp(command, "UI:NET:SCAN")) return "SCAN";
   if (!strcmp(command, "UI:SYSTEM:REBOOT")) return "REBOOT";
   if (!strcmp(command, "UI:DISCOVERY:SCAN")) return "SCAN";
   if (!strcmp(command, "UI:COMPLETE:MENU")) return "MENU";
   if (!strcmp(command, "UI:COMPLETE:RUN")) return "RUN AGAIN";
-  if (!strcmp(command, "UI:COMPLETE:EXPORT")) return "EXPORT";
   if (!strcmp(command, "STORAGE:REPAIR")) return "REPAIR";
   if (!strcmp(command, "STORAGE:BACKUP")) return "BACKUP";
   if (!strcmp(command, "STORAGE:EXPORT")) return "EXPORT";
@@ -75,7 +71,7 @@ void DisplayManager::buildDock() {
   lv_obj_clear_flag(dock_, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_clear_flag(dock_, LV_OBJ_FLAG_CLICKABLE);
 
-  static const char *labels[] = { "DESKTOP", "LIVE", "SHOWS", "SETTINGS", "E-STOP" };
+  static const char *labels[] = { "HOME", "LIVE", "PRODUCTIONS", "SETTINGS", "E-STOP" };
   static const char *commands[] = {
     "SCREEN:DESKTOP", "SCREEN:LIVE", "SCREEN:SHOWS", "SCREEN:SETTINGS", "EMERGENCY:STOP"
   };
@@ -106,6 +102,11 @@ void DisplayManager::highlightDock(DisplayPageId page) {
     case PAGE_SETTINGS:
     case PAGE_AUDIO:
     case PAGE_LOGS: active = "SCREEN:SETTINGS"; break;
+    case PAGE_NODES:
+    case PAGE_AUDIO_NODE:
+    case PAGE_LAMP_NODE:
+    case PAGE_OUTPUTS:
+    case PAGE_DIAGNOSTICS: active = "SCREEN:DESKTOP"; break;
     default: active = nullptr; break;
   }
   for (uint8_t i = 0; i < 5; i++) {
@@ -305,8 +306,7 @@ void DisplayManager::buildSystemChrome(DisplayPageId page, const DisplayPage *de
   const bool danger = spec && spec->dangerAccent;
   const bool completeReport = (page == PAGE_COMPLETE);
   /* No BACK on emergency / comms-loss screens - those actions stay explicit. */
-  const bool showBack = !danger && page != PAGE_EMERGENCY && page != PAGE_LOCKED &&
-                        page != PAGE_UNLOCK;
+  const bool showBack = !danger;
 
   ShowduinoOsTheme::AppHeader hdr = gDisplayOs.makeAppHeader(
       chromeRoot_,

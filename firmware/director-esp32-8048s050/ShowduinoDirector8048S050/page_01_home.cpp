@@ -488,7 +488,7 @@ static void build_controls(void) {
   for (uint8_t i = 0; i < PAGE01_CTRL_COUNT; i++) {
     build_control(i);
   }
-  /* Cue Library remains a placeholder. Outputs opens the MOSFET desk. */
+  /* Cue Library is a wired overlay. Outputs opens the MOSFET desk. */
   set_tile_enabled(&s_ctrls[PAGE01_CTRL_CUE_LIBRARY], true);
   set_tile_enabled(&s_ctrls[PAGE01_CTRL_OUTPUTS], true);
   refresh_hero();
@@ -515,7 +515,7 @@ static void build_footer(lv_obj_t *parent) {
   showduino_theme_register(s_footer, SHOWDUINO_THEME_ROLE_BORDER);
 
   static const char *titles[7] = {
-    "COMMS", "P4", "Lamp", "MOSFET", "NeoPixel", "Audio", "DMX"
+    "COMMS", "P4", "Lamp", "MOSFET", "PIXEL", "Audio", "DMX"
   };
   static bool (*cap_fns[7])(const ShowduinoCapabilities *) = {
     cap_always, cap_always, cap_lamp, cap_mosfet, cap_neopixel, cap_audio, cap_dmx

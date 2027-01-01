@@ -232,7 +232,8 @@ static void build_card(Page06CardId id, int16_t col, int16_t row) {
   lv_label_set_text(c->detail, "NOT REPORTED");
   lv_obj_set_pos(c->detail, 12, 68);
   lv_obj_set_width(c->detail, kCardW - 24);
-  lv_label_set_long_mode(c->detail, LV_LABEL_LONG_WRAP);
+  lv_obj_set_height(c->detail, 26);
+  lv_label_set_long_mode(c->detail, LV_LABEL_LONG_CLIP);
   lv_obj_set_style_text_font(c->detail, &lv_font_montserrat_14, 0);
   lv_obj_set_style_text_color(c->detail, lv_color_hex(ShowduinoPalette::Muted), 0);
 
@@ -491,7 +492,7 @@ void page_06_diagnostics_create(lv_obj_t *parent, page06_command_fn command_cb) 
   s_cards[PAGE06_CARD_P4].name = "P4 STAGE ENGINE";
   s_cards[PAGE06_CARD_SAFETY].name = "SAFETY";
   s_cards[PAGE06_CARD_STORAGE].name = "STORAGE";
-  s_cards[PAGE06_CARD_AUDIO].name = "SYSTEM AUDIO";
+  s_cards[PAGE06_CARD_AUDIO].name = "AUDIO SYSTEM";
   s_cards[PAGE06_CARD_PIXELS].name = "PIXELS";
   s_cards[PAGE06_CARD_NODES].name = "NODES";
 

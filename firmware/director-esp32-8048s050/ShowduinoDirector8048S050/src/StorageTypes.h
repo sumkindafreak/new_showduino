@@ -99,29 +99,33 @@ struct StorageStatus {
   unsigned long lastSuccessfulSaveMs;
 };
 
+/*
+ * Settings ownership (single owner per setting; other devices display the
+ * owner's reported value, never mirror it):
+ *  - Director owns everything in this struct, stored on the Director SD
+ *    card at /showduino/system/director.json. Only the Director writes it.
+ *  - P4 owns show/emergency/node/system-audio settings (incl. system
+ *    volume in P4 NVS). There is deliberately NO Director volume copy.
+ *  - Comms owns its Wi-Fi/OTA state in its own NVS.
+ *  - Emergency clear has no PIN: the control is the two-stage Director
+ *    confirmation arbitrated by the P4 latch. Do not re-add a PIN flag
+ *    unless a real PIN system is built with it.
+ * Removed 2026-12-29 (persisted but never consumed): volume, directorName,
+ * lastPage, autoConnect, logLevel, emergencyResetRequiresPin,
+ * maxLogAgeDays, maxLogStorageMb, confirmBeforeStart/Stop,
+ * autoOpenLiveAfterLoad. Old director.json files still load: unknown keys
+ * are ignored and dead keys drop on the next save.
+ */
 struct DirectorConfig {
   uint16_t schemaVersion;
   char directorId[24];
-  char directorName[48];
   uint8_t brightness;
-  uint8_t volume;
-  char lastPage[32];
   char lastShow[64];
-  bool autoConnect;
   bool autoSave;
   uint16_t saveIntervalSeconds;
-  char logLevel[16];
   uint8_t screenTimeoutMinutes;
-  bool emergencyResetRequiresPin;
   SaveLogMode saveLogMode;
   CommsLogMode commsLogMode;
-  uint16_t maxLogAgeDays;
-  uint32_t maxLogStorageMb;
-
-  /* Show-operation preferences (Phase 5) */
-  bool confirmBeforeStart;      /* Require confirmation before SHOW:START */
-  bool confirmBeforeStop;       /* Require confirmation before SHOW:STOP  */
-  bool autoOpenLiveAfterLoad;   /* Navigate to Live automatically after confirmed load */
   bool ambientLedsEnabled;
   uint8_t ambientBrightness;
   uint8_t uiAnimationMode;      /* 0=off 1=reduced 2=on */

@@ -98,7 +98,7 @@ public:
   void begin(ShowduinoCommandCallback callback) {
     commandCallback = callback;
     ensureEventLogStorage();
-    audioModel_.resetPlaceholders();
+    audioModel_.resetToNoData();
     director_audio_node_clear(&audioNodeCtrl_);
     Serial.println("[UI] Showduino OS theme...");
     initTheme();
@@ -159,14 +159,14 @@ public:
     if (state == LINK_DISCONNECTED && prev == LINK_READY &&
         !emergencyOverlayVisible && !completeOverlayVisible) {
       const DisplayPageId cur = displayManager_.currentPage();
-      if (cur != PAGE_CONNECTION_LOST && cur != PAGE_NO_NETWORK) {
+      if (cur != PAGE_CONNECTION_LOST) {
         pageBeforeLinkLost = cur;
       }
       showConnectionLost();
     } else if (state == LINK_READY && prev != LINK_READY &&
                !emergencyOverlayVisible) {
       const DisplayPageId cur = displayManager_.currentPage();
-      if (cur == PAGE_CONNECTION_LOST || cur == PAGE_NO_NETWORK) {
+      if (cur == PAGE_CONNECTION_LOST) {
         restoreAfterLinkLost();
         pushOperatorEvent("Stage link restored");
       }
@@ -192,11 +192,10 @@ public:
 
     if (locked && !wasLocked) {
       emergencyOverlayDismissed = false;
-      emergencyAcknowledged = false;
       emergencySessionOpen = true;
       emergencyActiveSinceMs = millis();
       sessionEmergencyCount++;
-      if (pageBeforeEmergency == PAGE_NONE || pageBeforeEmergency == PAGE_EMERGENCY) {
+      if (pageBeforeEmergency == PAGE_NONE) {
         pageBeforeEmergency = displayManager_.currentPage();
       }
       captureEmergencySnapshot();
@@ -215,9 +214,6 @@ public:
     } else if (!locked && wasLocked) {
       pushOperatorEvent("Emergency Cleared");
       emergencyAlarmOffHook();
-      pendingAbortAwait = false;
-      pendingResumeAwait = false;
-      hideAbortConfirm();
       gDirectorEmergencyScreen.setLatchActive(false, millis());
       /* Stay on the emergency screen through the short CLEARED hold.
          Finished handler restores a safe page. Do not resume the show. */
@@ -620,35 +616,8 @@ public:
       updatePersistentBanner();
     }
 
-    bool justConfirmedResume = false;
-    bool justConfirmedAbort = false;
-
-    /* Pending RESUME: dismiss only after Stage confirms RUNNING */
-    if (pendingResumeAwait && rt.state == SHOW_STATE_RUNNING) {
-      pendingResumeAwait = false;
-      emergencySessionOpen = false;
-      hideEmergencyOverlay();
-      emergencyOverlayDismissed = true;
-      restorePageAfterEmergency();
-      pushOperatorEvent("Resumed");
-      setShowView(DeskShowView::Playing);
-      justConfirmedResume = true;
-    }
-
-    /* Pending ABORT: dismiss after Stage confirms IDLE (or SHOW_LOADED after clear+stop) */
-    if (pendingAbortAwait &&
-        (rt.state == SHOW_STATE_IDLE || rt.state == SHOW_STATE_SHOW_LOADED)) {
-      pendingAbortAwait = false;
-      emergencySessionOpen = false;
-      hideEmergencyOverlay();
-      hideAbortConfirm();
-      emergencyOverlayDismissed = true;
-      if (emergencyLocked) setEmergencyLocked(false);
-      showDesktop();
-      pushOperatorEvent("Show Aborted");
-      setShowView(DeskShowView::Idle);
-      justConfirmedAbort = true;
-    }
+    const bool justConfirmedResume = false;
+    const bool justConfirmedAbort = false;
 
     /* State-transition operator events */
     if (prev != rt.state) {
@@ -956,9 +925,16 @@ public:
 
   bool logPassesFilter(const char *msg) const {
     if (logsFilter_ == 0) return true; /* All */
-    /* Lightweight keyword filters - safe placeholders until typed log channels exist. */
+    /* Keyword filters until typed log channels exist. System = anything
+     * that is not Show/Audio/Network/Emergency, so SYS != ALL. */
     if (!msg) return false;
-    if (logsFilter_ == 1) return true; /* System */
+    if (logsFilter_ == 1) {
+      return !(strstr(msg, "Show") || strstr(msg, "Cue") || strstr(msg, "Runtime") ||
+               strstr(msg, "Audio") || strstr(msg, "AUDIO") ||
+               strstr(msg, "ESP-NOW") || strstr(msg, "Comms") || strstr(msg, "Node") ||
+               strstr(msg, "LINK") || strstr(msg, "Emergency") ||
+               strstr(msg, "E-STOP") || strstr(msg, "EMERGENCY"));
+    }
     if (logsFilter_ == 2) return (strstr(msg, "Show") || strstr(msg, "Cue") || strstr(msg, "Runtime"));
     if (logsFilter_ == 3) return (strstr(msg, "Audio") || strstr(msg, "AUDIO"));
     if (logsFilter_ == 4) return (strstr(msg, "ESP-NOW") || strstr(msg, "Comms") || strstr(msg, "Node") || strstr(msg, "LINK"));
@@ -1038,6 +1014,14 @@ public:
     formatClock(audioModel_.local.elapsedMs, et, sizeof(et));
     formatClock(audioModel_.local.remainMs, rt, sizeof(rt));
     char detail[320];
+    if (!audioModel_.local.available) {
+      snprintf(detail, sizeof(detail),
+               "Local output: NOT REPORTED by Stage yet.\n"
+               "Ambience and system volume above are live from the P4.\n"
+               "Commands only - files play from local SD (no ESP-NOW audio stream).");
+      ShowduinoOsTheme::setTextIfChanged(audioLocalDetailLabel_, detail);
+      page_audio_system_set_local_detail(detail);
+    } else
     snprintf(detail, sizeof(detail),
              "%s\nAsset: %s\nVol: %u  Loop: %s\nElapsed: %s  Remain: %s\nSD: %s  I2S: %s\n"
              "Commands only - files play from local SD (no ESP-NOW audio stream).",
@@ -1052,10 +1036,13 @@ public:
     page_audio_system_set_local_detail(detail);
 
     if (audioModel_.nodeCount == 0) {
-      const char *none =
-          "No audio nodes discovered.\n"
-          "Remote nodes = ESP32 + I2S + SD.\n"
-          "P4 sends PLAY/STOP/VOLUME over ESP-NOW (commands only).";
+      char noneBuf[192];
+      snprintf(noneBuf, sizeof(noneBuf),
+               "Audio Node: %s\n"
+               "Full detail and control are on the Audio Node page.\n"
+               "P4 sends PLAY/STOP/VOLUME over ESP-NOW (commands only).",
+               audioNodeStatusWord());
+      const char *none = noneBuf;
       ShowduinoOsTheme::setTextIfChanged(audioNodesLabel_, none);
       page_audio_system_set_nodes(none);
     } else {
@@ -1083,6 +1070,9 @@ public:
 
     {
       String body = "Asset source = target device SD (not streamed).\n\n";
+      bool anyRoute = false;
+      for (uint8_t i = 0; i < 8; i++) if (audioModel_.routes[i].used) anyRoute = true;
+      if (!anyRoute) body += "No routing reported by Stage yet.\n";
       for (uint8_t i = 0; i < 8; i++) {
         if (!audioModel_.routes[i].used) continue;
         char row[96];
@@ -1222,6 +1212,7 @@ public:
       return false;
     }
     const char *p = line + strlen(SHOWDUINO_WIRE_STATE_GATEWAY_PREFIX);
+    gwReported_ = true;
     gwAp_ = strstr(p, "AP=ON") != nullptr;
     gwSta_ = strstr(p, "STA=ON") != nullptr;
     gwInet_ = strstr(p, "INET=ON") != nullptr;
@@ -1370,7 +1361,6 @@ public:
           gDirectorEmergencyClearDialog.isVisible() ||
           directorTouchCalActive() ||
           displayPageIsSystemModal(displayManager_.currentPage()) ||
-          (abortConfirmRoot && !lv_obj_has_flag(abortConfirmRoot, LV_OBJ_FLAG_HIDDEN)) ||
           (aboutRoot_ && !lv_obj_has_flag(aboutRoot_, LV_OBJ_FLAG_HIDDEN)) ||
           (networkRoot_ && !lv_obj_has_flag(networkRoot_, LV_OBJ_FLAG_HIDDEN)) ||
           (completeOverlayRoot && !lv_obj_has_flag(completeOverlayRoot, LV_OBJ_FLAG_HIDDEN));
@@ -1487,12 +1477,8 @@ public:
     return true;
   }
   void showConnectionLost() { showThemedSystem(PAGE_CONNECTION_LOST); }
-  void showNoNetwork() { showThemedSystem(PAGE_NO_NETWORK); }
   void showNoSd() { showThemedSystem(PAGE_NO_SD); }
-  void showLocked() { showThemedSystem(PAGE_LOCKED); }
   void showBackup() { showThemedSystem(PAGE_BACKUP); }
-  void showRecovery() { showThemedSystem(PAGE_RECOVERY); }
-  void showFirmwareUpdate() { showThemedSystem(PAGE_FIRMWARE_UPDATE); }
 
 private:
   ShowduinoCommandCallback commandCallback = nullptr;
@@ -1547,9 +1533,14 @@ private:
              (unsigned long)liveCue, (unsigned long)liveCueTotal);
     formatClock(liveElapsedMs, snap.elapsed, sizeof(snap.elapsed));
     formatClock(liveRemainMs, snap.remain, sizeof(snap.remain));
-    snprintf(snap.footer, sizeof(snap.footer), "%s | %s | Nodes %u/%u",
-             snap.linkState, snap.safetyState,
-             (unsigned)nodeCount, (unsigned)SHOWDUINO_EXPECTED_NODES);
+    if (SHOWDUINO_EXPECTED_NODES > 0) {
+      snprintf(snap.footer, sizeof(snap.footer), "%s | %s | Nodes %u/%u",
+               snap.linkState, snap.safetyState,
+               (unsigned)nodeCount, (unsigned)SHOWDUINO_EXPECTED_NODES);
+    } else {
+      snprintf(snap.footer, sizeof(snap.footer), "%s | %s | Nodes %u",
+               snap.linkState, snap.safetyState, (unsigned)nodeCount);
+    }
 
     if (eventLogCount > 0 && eventLog) {
       strncpy(snap.notification, eventSlot(0), sizeof(snap.notification) - 1);
@@ -1577,6 +1568,10 @@ private:
       }
       page_01_home_set_clock_text(snap.clock[0] ? snap.clock : "--:--");
       page_01_home_set_footer_sue(snap.linkState[0] ? snap.linkState : "-");
+      page_01_home_set_footer_p4(linkState == LINK_READY
+                                     ? (liveStageConnected ? "LINK OK" : "NO STAGE")
+                                     : "-");
+      page_01_home_set_footer_dmx("RESERVED");
       page_01_home_set_footer_notify(snap.notification[0] ? snap.notification : "-");
     }
   }
@@ -1873,8 +1868,8 @@ private:
       }
       page_04_nodes_set_card(PAGE04_ROLE_NEOPIXEL, pixOn, pixSt, pixDet, pixCol);
     }
-    page_04_nodes_set_card(PAGE04_ROLE_DMX, false, "NOT DETECTED",
-                           "No compatible node detected.\nDedicated universe output.",
+    page_04_nodes_set_card(PAGE04_ROLE_DMX, false, "RESERVED",
+                           "Not implemented in this build.\nNo live DMX node is expected.",
                            ShowduinoPalette::Disabled);
 
     const bool stageOk = (linkState == LINK_READY);
@@ -2262,6 +2257,9 @@ private:
       if (lampNodePresent()) online++;
       if (pixelNodePresent()) online++;
       if (emergencyNodePresent()) online++;
+      if (mosfetNodeRaw_ == SHOWDUINO_MOSFET_NODE_WIRE_ONLINE ||
+          mosfetNodeRaw_ == SHOWDUINO_MOSFET_NODE_WIRE_FAULT ||
+          mosfetNodeRaw_ == SHOWDUINO_MOSFET_NODE_WIRE_EMERGENCY) online++;
       char st[28];
       char det[96];
       uint32_t col = ShowduinoPalette::Disabled;
@@ -2370,18 +2368,19 @@ private:
   DisplayPageId pageBeforeLinkLost = PAGE_DESKTOP;
 
   lv_obj_t *persistentBannerRoot = nullptr;
+  bool outputsReturnToNodes_ = false;
   lv_obj_t *persistentBannerLabel = nullptr;
-  lv_obj_t *abortConfirmRoot = nullptr;
   lv_obj_t *completeOverlayRoot = nullptr;
   lv_obj_t *completeDetailLabel = nullptr;
   lv_obj_t *aboutRoot_ = nullptr;
   lv_obj_t *aboutBody_ = nullptr;
   lv_obj_t *networkRoot_ = nullptr;
   lv_obj_t *networkBody_ = nullptr;
-  bool gwAp_ = true;
+  bool gwReported_ = false;
+  bool gwAp_ = false;
   bool gwSta_ = false;
   bool gwInet_ = false;
-  uint8_t gwCh_ = 1;
+  uint8_t gwCh_ = 0;
   char updateStatus_[40] = "NONE";
   char commsOtaState_[32] = "";
   bool commsOtaActive_ = false;
@@ -2391,10 +2390,7 @@ private:
   bool emergencyOverlayVisible = false;
   bool emergencyOverlayDismissed = false;
   bool emergencyVisitingDiag = false;
-  bool emergencyAcknowledged = false;
   bool emergencyTriggeredByDirector_ = false;
-  bool pendingResumeAwait = false;
-  bool pendingAbortAwait = false;
   bool emergencySessionOpen = false;
   bool completeOverlayVisible = false;
   bool liveStatusDirty = true;
@@ -2548,65 +2544,6 @@ private:
   void runCommand(const String &command) {
     backlightNotifyActivity();
 
-    /* Emergency overlay actions - handled even while overlay blocks the desk. */
-    if (command == "UI:ESTOP:RESUME") {
-      if (emergencyLocked) {
-        pushOperatorEvent("Resume blocked - clear emergency on Stage first");
-        return;
-      }
-      pendingResumeAwait = true;
-      pushOperatorEvent("Resume requested - awaiting Stage");
-      if (commandCallback) commandCallback("UI:ESTOP:RESUME");
-      return;
-    }
-    if (command == "UI:ESTOP:ABORT") {
-      showAbortConfirm();
-      return;
-    }
-    if (command == "UI:ESTOP:ABORT:YES") {
-      hideAbortConfirm();
-      pendingAbortAwait = true;
-      pushOperatorEvent("Abort confirmed - awaiting Stage");
-      if (commandCallback) commandCallback("UI:ESTOP:ABORT");
-      return;
-    }
-    if (command == "UI:ESTOP:ABORT:NO") {
-      hideAbortConfirm();
-      return;
-    }
-    if (command == "UI:ESTOP:DIAG") {
-      if (emergencyLocked || gDirectorEmergencyScreen.isVisible()) {
-        pushOperatorEvent("Emergency screen remains until Stage clears the latch");
-        return;
-      }
-      emergencyVisitingDiag = true;
-      hideEmergencyOverlay();
-      showDiagnostics();
-      if (commandCallback) commandCallback("UI:ESTOP:DIAG");
-      return;
-    }
-    if (command == "UI:ESTOP:DESK") {
-      if (emergencyLocked || gDirectorEmergencyScreen.isVisible()) {
-        pushOperatorEvent("Emergency latch still active - CLEAR required");
-        return;
-      }
-      emergencyOverlayDismissed = true;
-      emergencyVisitingDiag = false;
-      hideEmergencyOverlay();
-      hideAbortConfirm();
-      showDesktop();
-      emergencySessionOpen = false;
-      setShowView(DeskShowView::Idle);
-      pushOperatorEvent("Returned to Desktop");
-      return;
-    }
-    if (command == "UI:ESTOP:ACK") {
-      emergencyAcknowledged = true;
-      pushOperatorEvent("Operator Acknowledged");
-      if (commandCallback) commandCallback("UI:ESTOP:ACK");
-      refreshEmergencyOverlayContent();
-      return;
-    }
     if (command == "UI:COMPLETE:RUN") {
       hideCompleteOverlay();
       if (commandCallback) commandCallback("UI:SHOW:RUN");
@@ -2615,9 +2552,6 @@ private:
     if (command == "UI:COMPLETE:MENU") {
       hideCompleteOverlay();
       showDesktop();
-      return;
-    }
-    if (command == "UI:COMPLETE:EXPORT") {
       return;
     }
 
@@ -2629,19 +2563,6 @@ private:
     if (command == "UI:NET:SCAN") {
       pushOperatorEvent("Retrying Stage link");
       if (commandCallback) commandCallback("UI:NET:RETRY");
-      return;
-    }
-    if (command == "UI:LOCK:UNLOCK") {
-      if (displayManager_.showPage(PAGE_UNLOCK)) pushDisplaySnapshot();
-      return;
-    }
-    if (command == "UI:LOCK:CONFIRM") {
-      pushOperatorEvent("Director unlocked");
-      showDesktop();
-      return;
-    }
-    if (command == "UI:LOCK:CANCEL") {
-      if (displayManager_.showPage(PAGE_LOCKED)) pushDisplaySnapshot();
       return;
     }
     if (command == "UI:DISCOVERY:SCAN") {
@@ -2873,7 +2794,7 @@ private:
       if(!up||(!read&&!safe&&blocked)){page_p4_io_feedback("Controls locked / P4 disconnected.");return;}
       if(commandCallback){commandCallback(request.startsWith("IO:")?String("DESK:")+request:request);if(!read)page_p4_io_feedback("Request sent. Awaiting P4 confirmation.");}return;
     }
-    if (command == "OUTPUTS:BACK") { showDesktop(); maybeRestoreEmergencyOverlay(); return; }
+    if (command == "OUTPUTS:BACK") { if (outputsReturnToNodes_) { outputsReturnToNodes_ = false; showNodes(); } else showDesktop(); maybeRestoreEmergencyOverlay(); return; }
     if (command == "OUTPUTS:REFRESH") {
       if (commandCallback) commandCallback("STATUS:REQUEST");
       return;
@@ -2909,31 +2830,10 @@ private:
       return;
     }
     if (command == PAGE04_CMD_MOSFET_OPEN) {
+      outputsReturnToNodes_ = true;
       page_outputs_select(0);
       showOutputs();
       maybeRestoreEmergencyOverlay();
-      return;
-    }
-    if (command == PAGE04_CMD_MOSFET_STATUS) {
-      if (commandCallback) commandCallback("STATUS:REQUEST");
-      return;
-    }
-    if (command == PAGE04_CMD_MOSFET_ALL_OFF) {
-      if (emergencyLocked) {
-        /* ALL OFF remains allowed during emergency — P4 still accepts it. */
-      }
-      const char *id = mosfetDetail_.firstId[0] ? mosfetDetail_.firstId : "MOSFET-01";
-      char line[64];
-      snprintf(line, sizeof(line), "MOSFET:NODE:%s:ALL:OFF", id);
-      if (commandCallback) commandCallback(line);
-      return;
-    }
-    if (command == PAGE04_CMD_MOSFET_IDENTIFY) {
-      if (emergencyLocked) return;
-      const char *id = mosfetDetail_.firstId[0] ? mosfetDetail_.firstId : "MOSFET-01";
-      char line[64];
-      snprintf(line, sizeof(line), "MOSFET:NODE:%s:IDENTIFY", id);
-      if (commandCallback) commandCallback(line);
       return;
     }
     if (command == PAGE_LAMP_CMD_BACK) {
@@ -3037,12 +2937,14 @@ private:
       maybeRestoreEmergencyOverlay();
       return;
     }
-    if (command == PAGE05_CMD_PLAY) {
-      sendAudioNodeCmd(String("AUDIO:NODE:PLAY:") + page_05_audio_node_selected_asset());
-      return;
-    }
-    if (command == PAGE05_CMD_LOOP) {
-      sendAudioNodeCmd(String("AUDIO:NODE:LOOP:") + page_05_audio_node_selected_asset());
+    if (command == PAGE05_CMD_PLAY || command == PAGE05_CMD_LOOP) {
+      const char *asset = page_05_audio_node_selected_asset();
+      if (!asset || !asset[0]) {
+        pushOperatorEvent("No asset selected - choose one first");
+        return;
+      }
+      sendAudioNodeCmd(String(command == PAGE05_CMD_PLAY ? "AUDIO:NODE:PLAY:"
+                                                         : "AUDIO:NODE:LOOP:") + asset);
       return;
     }
     if (command == PAGE05_CMD_PAUSE) {
@@ -3242,16 +3144,16 @@ private:
       clearOperatorLogs();
       return;
     }
-    if (command == "UI:LOGS:EXPORT") {
-      return;
-    }
     if (command == "UI:LOGS:PAUSE") {
       logsLivePaused_ = true;
+      page_logs_set_header("PAUSED", OsColor::Warn);
+      page_logs_set_filter("Filter: PAUSED");
       pushOperatorEvent("Log live updates paused");
       return;
     }
     if (command == "UI:LOGS:RESUME") {
       logsLivePaused_ = false;
+      page_logs_set_header("SYSTEM LOGS", OsColor::Accent);
       refreshLogsDisplay();
       pushOperatorEvent("Log live updates resumed");
       return;
@@ -3276,7 +3178,7 @@ private:
     }
     if (completeOverlayVisible &&
         command != "UI:COMPLETE:RUN" && command != "UI:COMPLETE:MENU" &&
-        command != "UI:COMPLETE:EXPORT" && command != "EMERGENCY:STOP") {
+        command != "EMERGENCY:STOP") {
       return;
     }
 
@@ -3666,7 +3568,6 @@ private:
     Serial.println("[UI] overlays...");
     buildPersistentBanner();
     uiBuildPump();
-    buildAbortConfirm();
     uiBuildPump();
     buildCompleteOverlay();
     if (statusBar_.root()) lv_obj_add_flag(statusBar_.root(), LV_OBJ_FLAG_HIDDEN);
@@ -3687,8 +3588,8 @@ private:
     lv_obj_t *top = lv_layer_top();
     persistentBannerRoot = lv_obj_create(top);
     lv_obj_remove_style_all(persistentBannerRoot);
-    lv_obj_set_size(persistentBannerRoot, SCREEN_WIDTH, 36);
-    lv_obj_set_pos(persistentBannerRoot, 0, SHOWDUINO_EMERGENCY_BANNER_Y);
+    lv_obj_set_size(persistentBannerRoot, 430, 36);
+    lv_obj_set_pos(persistentBannerRoot, 185, SHOWDUINO_EMERGENCY_BANNER_Y);
     lv_obj_set_style_bg_color(persistentBannerRoot, lv_color_hex(ShowduinoPalette::DangerPanel), 0);
     lv_obj_set_style_bg_opa(persistentBannerRoot, LV_OPA_COVER, 0);
     lv_obj_set_style_border_side(persistentBannerRoot, LV_BORDER_SIDE_BOTTOM, 0);
@@ -3700,6 +3601,8 @@ private:
     lv_label_set_text(persistentBannerLabel, "EMERGENCY STOP ACTIVE");
     lv_obj_set_style_text_color(persistentBannerLabel, lv_color_hex(ShowduinoPalette::DangerText), 0);
     lv_obj_set_style_text_font(persistentBannerLabel, &lv_font_montserrat_14, 0);
+    lv_obj_set_width(persistentBannerLabel, 414);
+    lv_label_set_long_mode(persistentBannerLabel, LV_LABEL_LONG_CLIP);
     lv_obj_center(persistentBannerLabel);
   }
 
@@ -3725,9 +3628,6 @@ private:
       lv_obj_clear_flag(persistentBannerRoot, LV_OBJ_FLAG_HIDDEN);
       lv_obj_move_foreground(persistentBannerRoot);
       if (statusBar_.root()) lv_obj_move_foreground(statusBar_.root());
-      if (abortConfirmRoot && !lv_obj_has_flag(abortConfirmRoot, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_move_foreground(abortConfirmRoot);
-      }
       gDirectorEmergencyClearDialog.raise();
     } else if (safetyEstopFault_ && !emergencyLocked) {
       if (persistentBannerLabel) {
@@ -3748,42 +3648,6 @@ private:
       }
       lv_obj_add_flag(persistentBannerRoot, LV_OBJ_FLAG_HIDDEN);
     }
-  }
-
-  void buildAbortConfirm() {
-    if (abortConfirmRoot) return;
-    lv_obj_t *top = lv_layer_top();
-    abortConfirmRoot = os_.makeDialogScrim(top);
-    lv_obj_add_flag(abortConfirmRoot, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t *box = os_.makeDialogBox(abortConfirmRoot, 440, 210, true);
-
-    lv_obj_t *t = lv_label_create(box);
-    lv_label_set_text(t, "ABORT SHOW?");
-    lv_obj_set_style_text_color(t, lv_color_hex(ShowduinoPalette::Text), 0);
-    lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
-    lv_obj_set_pos(t, 24, 20);
-
-    lv_obj_t *m = lv_label_create(box);
-    lv_label_set_text(m, "Request Stage to stop playback and return to Desktop.\nThe production remains loaded. Awaiting Stage confirmation.");
-    lv_obj_set_style_text_color(m, lv_color_hex(ShowduinoPalette::Muted), 0);
-    lv_obj_set_style_text_font(m, &lv_font_montserrat_14, 0);
-    lv_obj_set_pos(m, 24, 58);
-    lv_obj_set_width(m, 390);
-    lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-
-    makeButton(box, "CONFIRM ABORT", 24, 140, 190, OS_BTN_H, "UI:ESTOP:ABORT:YES", true, false);
-    makeButton(box, "CANCEL", 230, 140, 170, OS_BTN_H, "UI:ESTOP:ABORT:NO", false, false);
-  }
-
-  void showAbortConfirm() {
-    if (!abortConfirmRoot) buildAbortConfirm();
-    lv_obj_clear_flag(abortConfirmRoot, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(abortConfirmRoot);
-  }
-
-  void hideAbortConfirm() {
-    if (abortConfirmRoot) lv_obj_add_flag(abortConfirmRoot, LV_OBJ_FLAG_HIDDEN);
   }
 
   void buildCompleteOverlay() {
@@ -3893,13 +3757,7 @@ private:
 
     const char *pending = "";
     uint32_t col = OsColor::TextMuted;
-    if (pendingResumeAwait) {
-      pending = "RESUME PENDING - awaiting Stage";
-      col = OsColor::Pending;
-    } else if (pendingAbortAwait) {
-      pending = "ABORT PENDING - awaiting Stage";
-      col = OsColor::Pending;
-    } else if (emergencyLocked || mirroredState == SHOW_STATE_EMERGENCY_STOP) {
+    if (emergencyLocked || mirroredState == SHOW_STATE_EMERGENCY_STOP) {
       pending = "EMERGENCY - Stage latch active";
       col = OsColor::Fault;
     }
@@ -3907,8 +3765,7 @@ private:
       pending = "PLAYBACK UPDATE STALE - checking Stage";
       col = OsColor::Warn;
     }
-    if (!emergencyLocked && mirroredState != SHOW_STATE_EMERGENCY_STOP &&
-        !pendingResumeAwait && !pendingAbortAwait) {
+    if (!emergencyLocked && mirroredState != SHOW_STATE_EMERGENCY_STOP) {
       using Refresh = DirectorLiveStatusRefresh;
       switch (liveStatusRefresh_.state()) {
         case Refresh::State::Waiting:
@@ -3955,12 +3812,6 @@ private:
   }
 
   void hideEmergencyOverlay() {
-    if (displayManager_.currentPage() == PAGE_EMERGENCY) {
-      DisplayPageId restore = pageBeforeEmergency;
-      if (restore == PAGE_NONE || restore == PAGE_EMERGENCY) restore = PAGE_DESKTOP;
-      displayManager_.showPage(restore);
-      pushDisplaySnapshot();
-    }
     gDirectorEmergencyScreen.hide();
     emergencyOverlayVisible = false;
   }
@@ -3983,7 +3834,7 @@ private:
 
   void fillAboutText(char *text, size_t n) {
     const char *otaLine = "COMMS ONLY — not system-wide";
-    const char *phaseLine = "READY";
+    const char *phaseLine = "NOT REPORTED";
     if (maintenanceWire_ && !commsOtaActive_) phaseLine = "SYSTEM MAINTENANCE";
     if (commsOtaActive_) {
       if (!strcmp(commsOtaState_, "DOWNLOADING") ||
@@ -4075,6 +3926,12 @@ private:
     }
     if (networkBody_) {
       char text[280];
+      if (!gwReported_) {
+        snprintf(text, sizeof(text),
+                 "Gateway state NOT REPORTED yet.\n"
+                 "Waiting for Comms to report AP / home Wi-Fi / channel.\n"
+                 "Director link is not home Wi-Fi.");
+      } else
       snprintf(text, sizeof(text),
                "Showduino AP     %s\n"
                "Home / venue     %s\n"
@@ -4131,16 +3988,12 @@ private:
   void finishEmergencyScreenReturn() {
     emergencySessionOpen = false;
     emergencyOverlayDismissed = true;
-    pendingAbortAwait = false;
-    pendingResumeAwait = false;
-    hideAbortConfirm();
     hideEmergencyOverlay();
     restorePageAfterEmergency();
     setShowView(DeskShowView::Idle);
     updatePersistentBanner();
   }
 
-  void updateEmergencyResumeButton() {}
 
   void refreshEmergencyOverlayContent() {
     gDirectorEmergencyScreen.setShowName(estopShowName);

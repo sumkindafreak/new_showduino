@@ -5,6 +5,7 @@
 #include "../../../protocol/showduino_pixel_node.h"
 #include "../../../protocol/showduino_emergency_node.h"
 #include "../../../protocol/showduino_mosfet_node.h"
+#include "../../../protocol/showduino_desk_dedup.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +49,9 @@ static uint16_t sTxSequence = 1;
 static uint32_t sRxCount = 0;
 static uint32_t sTxCount = 0;
 static uint32_t sRejected = 0;
+static uint32_t sDuplicateDropped = 0;
+static uint32_t sForeignDropped = 0;
+static ShowduinoDeskDedup sDeskDedup = {};
 static uint32_t sLastDirectorMs = 0;
 static uint32_t sLastAudioNodeMs = 0;
 static uint32_t sLastLampNodeMs = 0;
@@ -251,9 +255,9 @@ static void noteMosfetPeer(const uint8_t *mac, const char *command) {
 
 #if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 static void onEspNowReceive(const esp_now_recv_info_t *recvInfo, const uint8_t *incomingData, int len) {
+  const uint8_t *macAddr = recvInfo ? recvInfo->src_addr : nullptr;
 #else
 static void onEspNowReceive(const uint8_t *macAddr, const uint8_t *incomingData, int len) {
-  (void)macAddr;
 #endif
   if ((size_t)len == SHOWDUINO_NODE_PACKET_SIZE_EXPECTED) {
     ShowduinoValidateResult nvr = showduino_validate_node_rx(incomingData, (size_t)len);
@@ -325,16 +329,37 @@ static void onEspNowReceive(const uint8_t *macAddr, const uint8_t *incomingData,
   memcpy(&packet, incomingData, sizeof(packet));
   packet.command[SHOWDUINO_DESK_COMMAND_MAX - 1] = '\0';
 
-  sRxCount++;
-  sLastDirectorMs = millis();
-
-#if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-  if (recvInfo && recvInfo->src_addr) {
-    memcpy(sDirectorMac, recvInfo->src_addr, 6);
-    sHaveDirector = true;
-    addPeer(sDirectorMac);
+  const uint32_t nowMs = millis();
+  /* Exact-retry duplicate suppression (see showduino_desk_dedup.h). */
+  if (macAddr && showduino_desk_is_duplicate(&sDeskDedup, macAddr, &packet, nowMs)) {
+    sDuplicateDropped++;
+    return;
   }
-#endif
+
+  /* Sender lock: once a Director is learned, desk packets from another
+   * MAC are dropped while the locked Director has been heard from in the
+   * last 30 s (heartbeat is 2 s). Relearn after silence, so a Director
+   * board swap works without reflashing. EMERGENCY:STOP is accepted from
+   * any sender (fail-safe direction) but never learns/replaces the lock;
+   * EMERGENCY:CLEAR and show commands are not. This is mis-pairing
+   * protection, not authentication (ESP-NOW is unencrypted here). */
+  const bool foreign = macAddr && sHaveDirector &&
+                       memcmp(macAddr, sDirectorMac, 6) != 0 &&
+                       (uint32_t)(nowMs - sLastDirectorMs) <= 30000u;
+  if (foreign && strcmp(packet.command, "EMERGENCY:STOP") != 0) {
+    sForeignDropped++;
+    return;
+  }
+
+  sRxCount++;
+  if (!foreign) {
+    sLastDirectorMs = nowMs;
+    if (macAddr) {
+      memcpy(sDirectorMac, macAddr, 6);
+      sHaveDirector = true;
+      addPeer(sDirectorMac);
+    }
+  }
 
   SD_LOGT("COMMS", "RX <- Director seq=%u cmd=%s",
           (unsigned)packet.sequence, packet.command);
@@ -610,6 +635,8 @@ uint8_t espNowTransportMosfetNodeCount() {
 uint32_t espNowTransportRxCount() { return sRxCount; }
 uint32_t espNowTransportTxCount() { return sTxCount; }
 uint32_t espNowTransportRejectedCount() { return sRejected; }
+uint32_t espNowTransportDuplicateDroppedCount() { return sDuplicateDropped; }
+uint32_t espNowTransportForeignDroppedCount() { return sForeignDropped; }
 uint32_t espNowTransportLastDirectorMs() { return sLastDirectorMs; }
 uint32_t espNowTransportLastAudioNodeMs() { return sLastAudioNodeMs; }
 uint32_t espNowTransportLastLampNodeMs() { return sLastLampNodeMs; }

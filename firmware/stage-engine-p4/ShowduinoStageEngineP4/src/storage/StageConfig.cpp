@@ -10,7 +10,6 @@
 static StageSystemConfig sSystem;
 static StageE131Persist sE131;
 static StagePixelsConfig sPixels;
-static StageDirectorConfig sDirector;
 
 static void copyField(char *dst, size_t n, const char *src) {
   if (!dst || n == 0) return;
@@ -183,30 +182,6 @@ static bool parsePixels(const String &json, StagePixelsConfig &out) {
   return true;
 }
 
-static String directorToJson(const StageDirectorConfig &c) {
-  String j;
-  j.reserve(120);
-  j += "{\n  \"formatVersion\": 1,\n  \"statusPublishMs\": ";
-  j += String((unsigned)c.statusPublishMs);
-  j += "\n}\n";
-  return j;
-}
-
-static bool parseDirector(const String &json, StageDirectorConfig &out) {
-  if (showduino_storage_config_check(json.c_str(), json.length(),
-                                    SHOWDUINO_STORAGE_SYSTEM_MAX, 1) != SHOWDUINO_CFG_OK) {
-    return false;
-  }
-  StageDirectorConfig tmp;
-  uint32_t ms = tmp.statusPublishMs;
-  if (jsonU32(json, "statusPublishMs", &ms)) {
-    if (ms < 200 || ms > 10000) return false;
-    tmp.statusPublishMs = (uint16_t)ms;
-  }
-  out = tmp;
-  return true;
-}
-
 static void loadOrDefault(const char *path,
                           bool (*parse)(const String &, void *),
                           void *target,
@@ -218,8 +193,9 @@ static void loadOrDefault(const char *path,
       Serial.printf("[STORAGE] Loaded %s\n", path);
       return;
     }
-    Serial.printf("[STORAGE] %s rejected — firmware defaults\n", label);
+    Serial.printf("[STORAGE] %s rejected — firmware defaults, file left intact\n", label);
     stageLogWrite(StageLogChannel::System, "WARN", label);
+    return;
   }
   if (stageStoreWritable()) {
     if (stageStoreAtomicWrite(path, defaults.c_str(), defaults.length())) {
@@ -236,9 +212,6 @@ static bool parseE131Wrap(const String &json, void *target) {
 }
 static bool parsePixelsWrap(const String &json, void *target) {
   return parsePixels(json, *static_cast<StagePixelsConfig *>(target));
-}
-static bool parseDirectorWrap(const String &json, void *target) {
-  return parseDirector(json, *static_cast<StageDirectorConfig *>(target));
 }
 
 static bool migrateE131FromNetwork() {
@@ -282,7 +255,6 @@ void stageConfigBegin() {
   sPixels = StagePixelsConfig();
   sPixels.gpio = (int16_t)SHOWDUINO_SHOW_PIXEL_PIN;
   sPixels.pixelCount = (uint16_t)SHOWDUINO_SHOW_PIXEL_DEFAULT;
-  sDirector = StageDirectorConfig();
 
   loadOrDefault(PATH_SYSTEM_CONFIG, parseSystemWrap, &sSystem, systemToJson(sSystem), "system.json");
 
@@ -308,16 +280,13 @@ void stageConfigBegin() {
   if (!sPixels.enabled || sPixels.pixelCount < SHOWDUINO_PIXEL_DEFAULT_COUNT) {
     sPixels.enabled = true;
     sPixels.pixelCount = showduino_pixel_boot_count(sPixels.pixelCount, SHOWDUINO_SHOW_PIXEL_MAX);
-    (void)stageConfigSavePixels();
+    if (!stageConfigSavePixels()) Serial.println("[STORAGE] stageConfigSavePixels FAILED");
   }
-  loadOrDefault(PATH_DIRECTOR_CONFIG, parseDirectorWrap, &sDirector, directorToJson(sDirector),
-                "director.json");
 }
 
 const StageSystemConfig &stageConfigSystem() { return sSystem; }
 const StageE131Persist &stageConfigE131() { return sE131; }
 const StagePixelsConfig &stageConfigPixels() { return sPixels; }
-const StageDirectorConfig &stageConfigDirector() { return sDirector; }
 
 bool stageConfigSaveSystem() {
   const String json = systemToJson(sSystem);
@@ -342,19 +311,19 @@ bool stageConfigSavePixels() {
 
 void stageConfigSetPixelCount(uint16_t count) {
   sPixels.pixelCount = showduino_pixel_boot_count(count, SHOWDUINO_SHOW_PIXEL_MAX);
-  (void)stageConfigSavePixels();
+  if (!stageConfigSavePixels()) Serial.println("[STORAGE] stageConfigSavePixels FAILED");
 }
 
 void stageConfigSetPixelsEnabled(bool enabled) {
   sPixels.enabled = enabled;
-  (void)stageConfigSavePixels();
+  if (!stageConfigSavePixels()) Serial.println("[STORAGE] stageConfigSavePixels FAILED");
 }
 
 void stageConfigSetLastProduction(const char *id) {
   if (!showduino_storage_production_id_ok(id)) return;
   copyField(sSystem.lastLoadedProductionId, sizeof(sSystem.lastLoadedProductionId), id ? id : "");
   copyField(sSystem.bootBehaviour, sizeof(sSystem.bootBehaviour), "idle");
-  (void)stageConfigSaveSystem();
+  if (!stageConfigSaveSystem()) Serial.println("[STORAGE] stageConfigSaveSystem FAILED");
 }
 
 void stageConfigApplyE131To(bool *enabled, uint16_t *universe) {
@@ -365,5 +334,5 @@ void stageConfigApplyE131To(bool *enabled, uint16_t *universe) {
 void stageConfigTakeE131From(bool enabled, uint16_t universe) {
   sE131.enabled = enabled;
   sE131.universe = universe;
-  (void)stageConfigSaveE131();
+  if (!stageConfigSaveE131()) Serial.println("[STORAGE] stageConfigSaveE131 FAILED");
 }

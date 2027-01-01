@@ -5,7 +5,7 @@
  * Host-testable Director Locate acknowledgement / first-touch consume state.
  *
  * Locate is independent of Emergency. Acknowledgement never clears Emergency.
- * There is no automatic timeout.
+ * Director auto-expires the presentation after 60s (see expire below).
  */
 
 #include <stdint.h>
@@ -35,6 +35,14 @@ static inline int showduino_director_locate_start(ShowduinoDirectorLocateState *
 
 static inline int showduino_director_locate_active(const ShowduinoDirectorLocateState *s) {
   return (s && s->active) ? 1 : 0;
+}
+
+/* Timeout expiry: end Locate but eat the rest of any press in progress, so
+ * its release cannot land on a control beneath (e.g. CLEAR EMERGENCY). */
+static inline void showduino_director_locate_expire(ShowduinoDirectorLocateState *s) {
+  if (!s) return;
+  s->active = 0;
+  s->eatUntilRelease = 1;
 }
 
 /*

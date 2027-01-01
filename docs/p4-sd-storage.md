@@ -42,6 +42,13 @@ Incompatible versions are rejected whole-file. Firmware defaults remain active.
 
 ## Ownership
 
+One owner per setting: a setting is written only by its owner device;
+other devices display the owner's reported value and never mirror it
+(system volume is the worked example — P4 NVS only, no Director copy).
+Director settings live on the Director SD card
+(`/showduino/system/director.json`, written only by the Director);
+Comms Wi-Fi/OTA state lives in Comms NVS.
+
 | Path | Owner | Notes |
 |---|---|---|
 | `productions/` | P4 ProductionStore | RAM timeline after load |
@@ -50,7 +57,7 @@ Incompatible versions are rejected whole-file. Firmware defaults remain active.
 | `config/e131.json` | P4 E1.31 test RX | Universe / enable. No mappings |
 | `config/plugin-bus.json` | P4 PluginBus | Roles. Presence is runtime |
 | `config/pixels.json` | Reserved | One planned GPIO23 show line. Engine off |
-| `config/director.json` | P4-owned prefs only | Director-local UI stays on the Director |
+| `config/director.json` | **Removed 2026-12-29** | Had only dead `statusPublishMs`; existing file is a harmless orphan |
 | `logs/` | P4 StageLog | Buffered, rotated, event-based |
 | `webui/` | Legacy | Canonical UI is Comms S3 PROGMEM |
 | `shows/` | Legacy | Do not delete user content |

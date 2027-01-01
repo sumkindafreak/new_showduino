@@ -8,6 +8,7 @@
 #include <freertos/portmacro.h>
 #include "BoardConfig.h"
 #include "../../../protocol/showduino_desk_packet.h"
+#include "../../../protocol/showduino_desk_dedup.h"
 #include "../../../protocol/showduino_validation.h"
 #include "../../../protocol/showduino_radio_follow.h"
 
@@ -183,6 +184,7 @@ public:
   // radio path to the P4.
   uint32_t sendRetryCount() const { return sendRetries; }
   uint32_t sendCallbackFailureCount() const { return sendCallbackFailures; }
+  uint32_t duplicateDroppedCount() const { return duplicateDropped; }
 
 private:
   static const uint8_t RX_QUEUE_DEPTH = 32;
@@ -202,6 +204,8 @@ private:
   static volatile bool lastCallbackOk;
   static volatile uint8_t rxHead;
   static volatile uint8_t rxTail;
+  static volatile uint32_t duplicateDropped;
+  static ShowduinoDeskDedup rxDedup;
   static char rxQueue[RX_QUEUE_DEPTH][SHOWDUINO_ESPNOW_COMMAND_MAX];
 
   uint8_t stageBridgeMac[6] = {
@@ -251,16 +255,25 @@ private:
 
 #if defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
   static void onRecvStatic(const esp_now_recv_info_t *recvInfo, const uint8_t *incomingData, int len) {
-    (void)recvInfo;
+    const uint8_t *srcMac = recvInfo ? recvInfo->src_addr : nullptr;
 #else
   static void onRecvStatic(const uint8_t *macAddr, const uint8_t *incomingData, int len) {
-    (void)macAddr;
+    const uint8_t *srcMac = macAddr;
 #endif
     ShowduinoValidateResult vr = showduino_validate_desk_rx(incomingData, (size_t)len);
     if (vr != SHOWDUINO_VALID) return;
 
     ShowduinoEspNowPacket packet = {};
     memcpy(&packet, incomingData, sizeof(packet));
+    packet.command[SHOWDUINO_ESPNOW_COMMAND_MAX - 1] = '\0';
+
+    /* Exact-retry duplicate suppression (see showduino_desk_dedup.h).
+     * Sender-MAC enforcement is deliberately not done here yet: Comms may
+     * reply from its SoftAP MAC, which must be bench-verified first. */
+    if (srcMac && showduino_desk_is_duplicate(&rxDedup, srcMac, &packet, millis())) {
+      duplicateDropped++;
+      return;
+    }
 
     portENTER_CRITICAL(&rxMux);
     uint8_t next = (uint8_t)((rxHead + 1) % RX_QUEUE_DEPTH);
@@ -288,6 +301,8 @@ volatile bool ShowduinoEspNowTransport::callbackSeen = false;
 volatile bool ShowduinoEspNowTransport::lastCallbackOk = false;
 volatile uint8_t ShowduinoEspNowTransport::rxHead = 0;
 volatile uint8_t ShowduinoEspNowTransport::rxTail = 0;
+volatile uint32_t ShowduinoEspNowTransport::duplicateDropped = 0;
+ShowduinoDeskDedup ShowduinoEspNowTransport::rxDedup = {};
 char ShowduinoEspNowTransport::rxQueue[ShowduinoEspNowTransport::RX_QUEUE_DEPTH][SHOWDUINO_ESPNOW_COMMAND_MAX];
 
 #endif

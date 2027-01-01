@@ -244,10 +244,15 @@ class DirectorStatusBar {
     if (dirtyNodes_) {
       dirtyNodes_ = false;
       char buf[28];
-      snprintf(buf, sizeof(buf), "Nodes %u/%u", (unsigned)nodesConnected_, (unsigned)nodesExpected_);
-      Level lv = Level::Ok;
-      if (nodesExpected_ > 0 && nodesConnected_ < nodesExpected_) {
-        lv = (nodesConnected_ == 0) ? Level::Fault : Level::Warn;
+      Level lv = Level::Unknown;
+      if (nodesExpected_ > 0) {
+        snprintf(buf, sizeof(buf), "Nodes %u/%u", (unsigned)nodesConnected_, (unsigned)nodesExpected_);
+        lv = (nodesConnected_ >= nodesExpected_) ? Level::Ok
+             : (nodesConnected_ == 0 ? Level::Fault : Level::Warn);
+      } else {
+        /* No expected count configured: show the live count neutrally,
+         * never green-by-default "n/0". */
+        snprintf(buf, sizeof(buf), "Nodes %u", (unsigned)nodesConnected_);
       }
       setLabelColor(nodesLabel_, buf, levelColor(lv));
     }

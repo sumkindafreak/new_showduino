@@ -132,9 +132,6 @@
 #if SHOWDUINO_DIRECTOR_AMBIENT_USE_FASTLED != 0 && SHOWDUINO_DIRECTOR_AMBIENT_USE_FASTLED != 1
 #error "SHOWDUINO_DIRECTOR_AMBIENT_USE_FASTLED must be 0 or 1"
 #endif
-#ifndef SHOWDUINO_ESTOP_CLEAR_REQUEST_TIMEOUT_MS
-#define SHOWDUINO_ESTOP_CLEAR_REQUEST_TIMEOUT_MS    12000UL
-#endif
 
 // =========================================================
 // Portable controller transport
