@@ -1294,7 +1294,9 @@ void handleUiCommand(const String &command) {
     backlightConfigure(cfg.screenTimeoutMinutes, cfg.brightness);
     backlightNotifyActivity();
     ui.appendLog(String("Screen brightness: ") + cfg.brightness);
-    ui.pushOperatorEvent(String("Screen brightness ") + cfg.brightness);
+    char briEvent[32];
+    snprintf(briEvent, sizeof(briEvent), "Screen brightness %u", cfg.brightness);
+    ui.pushOperatorEvent(briEvent);
     return;
   }
 

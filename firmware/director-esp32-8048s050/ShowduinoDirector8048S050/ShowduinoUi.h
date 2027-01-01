@@ -3628,7 +3628,6 @@ private:
       lv_obj_clear_flag(persistentBannerRoot, LV_OBJ_FLAG_HIDDEN);
       lv_obj_move_foreground(persistentBannerRoot);
       if (statusBar_.root()) lv_obj_move_foreground(statusBar_.root());
-      }
       gDirectorEmergencyClearDialog.raise();
     } else if (safetyEstopFault_ && !emergencyLocked) {
       if (persistentBannerLabel) {
