@@ -2,6 +2,7 @@
 #include "../BoardConfig.h"
 #include "../../shared-node/NodeConfig.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char sId[SHOWDUINO_MOSFET_ID_MAX + 1] = SHOWDUINO_MOSFET_DEFAULT_ID;
@@ -11,11 +12,23 @@ static char sOut[4][SHOWDUINO_MOSFET_OUT_NAME_MAX + 1] = {
 };
 
 void mosfetIdentityBegin(const char *macFallback) {
-  (void)macFallback;
   char stored[SHOWDUINO_MOSFET_ID_MAX + 1] = "";
-  nodeConfigGetStr("id", stored, sizeof(stored), SHOWDUINO_MOSFET_DEFAULT_ID);
+  nodeConfigGetStr("id", stored, sizeof(stored), "");
   if (showduino_mosfet_id_ok(stored)) {
     strncpy(sId, stored, sizeof(sId) - 1);
+    sId[sizeof(sId) - 1] = 0;
+  } else {
+    /* Fresh board: provisional ID from MAC so two new boards do not both
+     * claim MOSFET-01 (audit N-08). Collisions are still possible in
+     * 1..8; the P4 flags duplicate IDs instead of granting both. The
+     * operator can rename via ID:/WebUI, which then persists. */
+    unsigned last = 0;
+    if (macFallback && macFallback[0]) {
+      const char *hex = strrchr(macFallback, ':');
+      hex = hex ? hex + 1 : macFallback;
+      last = (unsigned)strtoul(hex, nullptr, 16);
+    }
+    snprintf(sId, sizeof(sId), "MOSFET-%02u", (last % 8u) + 1u);
   }
   char name[SHOWDUINO_MOSFET_NAME_MAX + 1] = "";
   nodeConfigGetName(name, sizeof(name), SHOWDUINO_MOSFET_DEFAULT_NAME);

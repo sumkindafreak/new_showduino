@@ -109,10 +109,14 @@ bool estopPixelProtocolApply(const char *command, uint32_t sequence) {
   }
 
   if (cmd == SHOWDUINO_PIXEL_CMD_EMERGENCY_CLEAR) {
-    /* P4 clear token for pixel engine only — Emergency latch is separate. */
-    if (!pixelEngineEmergency()) {
-      pixelEngineBlackout();
+    /* Station pixel emergency is released by the legitimate global-clear
+     * path (estopPixelProtocolOnGlobalClearNormal), never by a bare clear
+     * token — and never report IDLE while white emergency is showing. */
+    if (pixelEngineEmergency()) {
+      report("PIXEL:FAILED:EMERGENCY_ACTIVE", sequence);
+      return true;
     }
+    pixelEngineBlackout();
     report("PIXEL:IDLE", sequence);
     return true;
   }

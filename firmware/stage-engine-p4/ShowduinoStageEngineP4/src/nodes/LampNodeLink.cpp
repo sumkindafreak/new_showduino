@@ -15,6 +15,17 @@ static char sLastWire[24] = "";
 static char sLastDetail[96] = "";
 static char sLastSensors[120] = "";
 
+/* Production lamp is the S3 carbide build (FW 0.4+). The superseded C3
+ * lamp (0.2.x) announces identically but silently drops IGNITE/EXTINGUISH/
+ * AUDIO — refuse to grant it and say so, instead of losing cues (N-07). */
+static bool firmwareIsLegacy(const char *fw) {
+  if (!fw || !fw[0]) return false;
+  const int major = atoi(fw);
+  const char *dot = strchr(fw, '.');
+  const int minor = dot ? atoi(dot + 1) : 0;
+  return major == 0 && minor < 4;
+}
+
 static void route(uint32_t seq, const char *cmd) {
   char line[180];
   snprintf(line, sizeof(line), "ROUTE:LAMP:%lu:%s", (unsigned long)seq, cmd ? cmd : "");
@@ -112,7 +123,7 @@ void lampNodeLinkLoop() {
     sKeepaliveMs = millis();
     if (emergencyLocked) {
       route(sSeq++, "EMERGENCY:STOP");
-    } else {
+    } else if (!sSt.legacy) {
       route(sSeq++, "LAMP:NODE:OWN:GRANT");
     }
     route(sSeq++, "LAMP:STATUS");
@@ -145,12 +156,24 @@ bool lampNodeLinkHandleReport(const char *line) {
         strncpy(sSt.state, colon + 1, sizeof(sSt.state) - 1);
       }
     }
+    sSt.legacy = firmwareIsLegacy(sSt.firmware);
+    if (sSt.legacy) {
+      strncpy(sSt.state, "FAULT", sizeof(sSt.state) - 1);
+      strncpy(sSt.lastError, "LEGACY_C3_LAMP", sizeof(sSt.lastError) - 1);
+      SD_LOGW("LAMP", "Legacy C3 lamp FW=%s refused: flash the S3 lamp build",
+              sSt.firmware[0] ? sSt.firmware : "-");
+    }
     if (!wasOnline) {
       SD_LOGI("LAMP", "Lamp Node online FW=%s MAC=%s",
               sSt.firmware[0] ? sSt.firmware : "-",
               sSt.mac[0] ? sSt.mac : "-");
     }
-    route(sSeq++, "LAMP:NODE:OWN:GRANT");
+    /* N-01: announce during a latched emergency gets STOP, not a grant. */
+    if (emergencyLocked) {
+      route(sSeq++, "EMERGENCY:STOP");
+    } else if (!sSt.legacy) {
+      route(sSeq++, "LAMP:NODE:OWN:GRANT");
+    }
     route(sSeq++, "LAMP:STATUS");
     publishState();
     return true;
@@ -168,7 +191,7 @@ bool lampNodeLinkHandleReport(const char *line) {
     char prev[20];
     strncpy(prev, sSt.state, sizeof(prev) - 1);
     prev[sizeof(prev) - 1] = '\0';
-    if (st) strncpy(sSt.state, st, sizeof(sSt.state) - 1);
+    if (st && !sSt.legacy) strncpy(sSt.state, st, sizeof(sSt.state) - 1);
     if (bri && bri[0] == 'B') sSt.brightness = (uint8_t)atoi(bri + 1);
     if (fx && strcmp(fx, "-") != 0) {
       strncpy(sSt.fx, fx, sizeof(sSt.fx) - 1);
@@ -200,9 +223,10 @@ bool lampNodeLinkHandleReport(const char *line) {
   }
 
   if (!strncmp(p, "LAMP:ID:", 8) || !strncmp(p, "ID:", 3)) {
-    const char *id = strchr(p, ':');
-    if (id && id[1]) {
-      strncpy(sSt.logicalId, id + 1, sizeof(sSt.logicalId) - 1);
+    const char *id = p + (!strncmp(p, "LAMP:ID:", 8) ? 8 : 3);
+    if (id[0]) {
+      strncpy(sSt.logicalId, id, sizeof(sSt.logicalId) - 1);
+      sSt.logicalId[sizeof(sSt.logicalId) - 1] = '\0';
     }
     return true;
   }
@@ -221,7 +245,10 @@ bool lampNodeLinkHandleReport(const char *line) {
   }
 
   if (!strncmp(p, "LAMP:STARTED:", 13) || !strncmp(p, "STARTED:", 8)) {
+    /* Wire is LAMP:STARTED:<seq>[:<fx>]. The seq is not an FX token; only
+     * a third field may name the effect (it used to publish the seq). */
     const char *fx = strchr(p, ':');
+    if (fx) fx = strchr(fx + 1, ':');
     if (fx) fx = strchr(fx + 1, ':');
     if (fx && fx[1]) strncpy(sSt.fx, fx + 1, sizeof(sSt.fx) - 1);
     sSt.fxActive = true;
@@ -293,6 +320,10 @@ bool lampNodeLinkHandleCommand(const char *command, char *reply, size_t replyLen
   }
   if (!sSt.online && !alwaysOk) {
     if (reply && replyLen) strncpy(reply, "REJECTED:LAMP:OFFLINE", replyLen - 1);
+    return true;
+  }
+  if (sSt.legacy && !alwaysOk) {
+    if (reply && replyLen) strncpy(reply, "REJECTED:LAMP:LEGACY_C3_LAMP", replyLen - 1);
     return true;
   }
 

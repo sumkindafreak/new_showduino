@@ -159,6 +159,29 @@ int main() {
     expect(m.latched, "latched after ACK");
   }
 
+  /* Missed global-clear packet (N-01): deliberate local rearm with the
+   * button released clears the LOCAL latch only; pressed refuses. */
+  {
+    ShowduinoEmergencyMachine m;
+    showduino_emergency_machine_init(&m, 0);
+    showduino_emergency_machine_input(&m, 1);
+    showduino_emergency_machine_input(&m, 0);
+    expect(m.latched, "release alone never clears local latch");
+    expect(showduino_emergency_machine_rearm(&m) == 1,
+           "maintenance rearm after missed clear (released)");
+    expect(!m.latched && m.state == SHOWDUINO_ESTOP_ST_NORMAL,
+           "local latch cleared by rearm, P4 untouched by design");
+    showduino_emergency_machine_input(&m, 1);
+    expect(showduino_emergency_machine_rearm(&m) == 0,
+           "rearm refused while button pressed");
+    expect(m.latched && m.pending_assert, "pressed rearm re-asserts");
+    showduino_emergency_machine_input(&m, 0);
+    showduino_emergency_machine_global_observed(&m);
+    expect(m.global_clear_seen == 1, "global_clear_seen persists until next press");
+    showduino_emergency_machine_input(&m, 1);
+    expect(m.global_clear_seen == 0, "next press resets global_clear_seen");
+  }
+
   /* TEST 5 — GLOBAL CLEAR + RELEASED BUTTON */
   {
     ShowduinoEmergencyMachine m;

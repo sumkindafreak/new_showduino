@@ -14,6 +14,9 @@ enum class Outcome { Pending, Confirmed, Failed, Ignore };
 
 inline Outcome classifyOutcome(bool needsStart, const char *status) {
   if (!strcmp(status, "RECEIVED")) return needsStart ? Outcome::Pending : Outcome::Confirmed;
+  /* Node applied a non-asset command and reports the real outcome (N-11):
+   * CONFIRMED only arrives after execution, never as a receipt. */
+  if (!strcmp(status, "CONFIRMED")) return needsStart ? Outcome::Ignore : Outcome::Confirmed;
   if (!strcmp(status, "STARTED")) return needsStart ? Outcome::Confirmed : Outcome::Ignore;
   if (!strcmp(status, "FAILED") || !strcmp(status, "DUPLICATE") ||
       !strcmp(status, "STALE") || !strcmp(status, "WRONG_SESSION")) return Outcome::Failed;

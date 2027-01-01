@@ -274,31 +274,30 @@ void lampProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
   }
 
   if (cmd == SHOWDUINO_LAMP_CMD_LIST) {
-    uint16_t start = 0, count = 0;
-    showduino_lamp_list_slice(0, &start, &count);
-    char line[SHOWDUINO_NODE_COMMAND_MAX];
-    size_t n = (size_t)snprintf(line, sizeof(line), "LAMP:LIST:0:%u:",
-                                (unsigned)SHOWDUINO_LAMP_FX_COUNT);
-    for (uint16_t i = 0; i < count && n + 2 < sizeof(line); i++) {
-      const ShowduinoLampFxInfo *info =
-          showduino_lamp_fx_info((ShowduinoLampFx)(start + i));
-      n += (size_t)snprintf(line + n, sizeof(line) - n, "%s%s",
-                            i ? "," : "", info ? info->token : "?");
+    /* Advertise only FX this lamp can actually run (audit N-11). */
+    uint16_t total = 0;
+    for (uint16_t i = 0; i < SHOWDUINO_LAMP_FX_COUNT; i++) {
+      if (showduino_carbide_fx_supported((ShowduinoLampFx)i)) total++;
     }
-    report(line, sequence);
-    uint16_t page = 1;
-    for (;;) {
-      showduino_lamp_list_slice(page, &start, &count);
-      if (count == 0) break;
-      n = (size_t)snprintf(line, sizeof(line), "LAMP:LIST:%u:%u:",
-                           (unsigned)page, (unsigned)SHOWDUINO_LAMP_FX_COUNT);
-      for (uint16_t i = 0; i < count && n + 2 < sizeof(line); i++) {
+    uint16_t page = 0;
+    uint16_t emitted = 0;
+    while (emitted < total) {
+      char line[SHOWDUINO_NODE_COMMAND_MAX];
+      size_t n = (size_t)snprintf(line, sizeof(line), "LAMP:LIST:%u:%u:",
+                                  (unsigned)page, (unsigned)total);
+      uint16_t inPage = 0;
+      uint16_t seen = 0;
+      for (uint16_t i = 0; i < SHOWDUINO_LAMP_FX_COUNT && inPage < 8; i++) {
+        if (!showduino_carbide_fx_supported((ShowduinoLampFx)i)) continue;
+        if (seen++ < emitted) continue;
         const ShowduinoLampFxInfo *info =
-            showduino_lamp_fx_info((ShowduinoLampFx)(start + i));
+            showduino_lamp_fx_info((ShowduinoLampFx)i);
         n += (size_t)snprintf(line + n, sizeof(line) - n, "%s%s",
-                              i ? "," : "", info ? info->token : "?");
+                              inPage ? "," : "", info ? info->token : "?");
+        inPage++;
       }
       report(line, sequence);
+      emitted = (uint16_t)(emitted + inPage);
       page++;
       if (page > 8) break;
     }
@@ -380,6 +379,23 @@ void lampProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOrigi
   }
 
   if (cmd == SHOWDUINO_LAMP_CMD_FX) {
+    /* Honest acceptance (audit N-11): named Showduino FX do not exist on
+     * the carbide machine, and flame-shaped FX from an unlit lamp did
+     * nothing while reporting STARTED. */
+    if (!showduino_carbide_fx_supported(parsed.fx)) {
+      char line[64];
+      snprintf(line, sizeof(line), "LAMP:FAILED:%lu:UNKNOWN_FX",
+               (unsigned long)sequence);
+      report(line, sequence);
+      return;
+    }
+    if (showduino_carbide_fx_needs_flame(parsed.fx) && !lampEngineFlameLit()) {
+      char line[64];
+      snprintf(line, sizeof(line), "LAMP:FAILED:%lu:NOT_LIT",
+               (unsigned long)sequence);
+      report(line, sequence);
+      return;
+    }
     if (parsed.brightness <= SHOWDUINO_LAMP_BRI_MAX) {
       lampEngineSetBrightness(parsed.brightness);
     }

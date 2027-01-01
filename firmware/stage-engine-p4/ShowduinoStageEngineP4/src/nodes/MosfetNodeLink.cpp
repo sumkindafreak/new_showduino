@@ -41,9 +41,26 @@ static MosfetNodeStatus *findByMac(const char *mac) {
 }
 
 static MosfetNodeStatus *allocSlot(const char *id, const char *mac) {
-  MosfetNodeStatus *hit = findById(id);
-  if (!hit) hit = findByMac(mac);
+  /* MAC first: a second board announcing an ID a live board already owns
+   * must not hijack that slot (audit N-08). It gets its own slot, flagged
+   * duplicate, and is not granted until the ID clash is resolved. */
+  MosfetNodeStatus *hit = findByMac(mac);
   if (hit) return hit;
+  hit = findById(id);
+  if (hit && !hit->online) return hit;
+  if (hit && hit->online) {
+    for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
+      if (!sNodes[i].used) {
+        sNodes[i] = MosfetNodeStatus();
+        sNodes[i].used = true;
+        sNodes[i].duplicateId = true;
+        SD_LOGW("MOSFET", "DUPLICATE ID %s from %s — not granting duplicate",
+                id ? id : "-", mac ? mac : "-");
+        return &sNodes[i];
+      }
+    }
+    return nullptr;
+  }
   for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
     if (!sNodes[i].used) {
       sNodes[i] = MosfetNodeStatus();
@@ -130,8 +147,10 @@ static bool parseStatusLine(const char *p, MosfetNodeStatus *st) {
   memcpy(id, rest, n);
   id[n] = '\0';
   if (!showduino_mosfet_id_ok(id)) return false;
-  if (!showduino_mosfet_id_equal(st->id, id) && st->id[0]) {
-    /* Prefer matching id slot — caller should find by id. */
+  if (st->id[0] && !showduino_mosfet_id_equal(st->id, id)) {
+    /* A status line must not silently re-identity a slot (audit N-08);
+     * identity changes arrive via ANNOUNCE from the same MAC. */
+    return false;
   }
   strncpy(st->id, id, sizeof(st->id) - 1);
   rest = colon + 1;
@@ -214,7 +233,11 @@ void mosfetNodeLinkLoop() {
     sKeepaliveMs = millis();
     for (uint8_t i = 0; i < SHOWDUINO_MOSFET_NODE_MAX_NODES; ++i) {
       if (!sNodes[i].used || !sNodes[i].online) continue;
-      routeTo(sNodes[i].id, sSeq++, emergencyLocked ? "EMERGENCY:STOP" : "MOSFET:OWN:GRANT");
+      if (emergencyLocked) {
+        routeTo(sNodes[i].id, sSeq++, "EMERGENCY:STOP");
+      } else if (!sNodes[i].duplicateId) {
+        routeTo(sNodes[i].id, sSeq++, "MOSFET:OWN:GRANT");
+      }
       routeTo(sNodes[i].id, sSeq++, "MOSFET:STATUS");
     }
   }
@@ -251,8 +274,16 @@ bool mosfetNodeLinkHandleReport(const char *line) {
               st->mac[0] ? st->mac : "-");
       zeroCachedLevels(st);
     }
+    if (st->duplicateId) {
+      strncpy(st->state, "FAULT", sizeof(st->state) - 1);
+      strncpy(st->lastError, "DUPLICATE_ID", sizeof(st->lastError) - 1);
+    }
     if (st->id[0]) {
-      routeTo(st->id, sSeq++, emergencyLocked ? "EMERGENCY:STOP" : "MOSFET:OWN:GRANT");
+      if (emergencyLocked) {
+        routeTo(st->id, sSeq++, "EMERGENCY:STOP");
+      } else if (!st->duplicateId) {
+        routeTo(st->id, sSeq++, "MOSFET:OWN:GRANT");
+      }
       routeTo(st->id, sSeq++, "MOSFET:STATUS");
     }
     publishState();
@@ -431,6 +462,11 @@ void mosfetNodeLinkAppendJsonArray(String &json) {
     json += st.owned ? "true" : "false";
     json += ",\n      \"emergency\": ";
     json += st.emergency ? "true" : "false";
+    json += ",\n      \"duplicateId\": ";
+    json += st.duplicateId ? "true" : "false";
+    json += ",\n      \"lastError\": \"";
+    json += st.lastError;
+    json += "\"";
     json += ",\n      \"mac\": \"";
     json += st.mac;
     json += "\",\n      \"lastContactMs\": ";

@@ -211,6 +211,12 @@ static void addRoutes() {
       sServer.send(400, "application/json", "{\"error\":\"EMPTY\"}\n");
       return;
     }
+    /* Pixel endpoint must never become a back door for ESTOP/REARM/
+     * clear tokens (audit N-11). The page only ever sends PIXEL:*. */
+    if (!body.startsWith("PIXEL:")) {
+      sServer.send(403, "application/json", "{\"error\":\"PIXEL_ONLY\"}\n");
+      return;
+    }
     emergencyProtocolApply(body.c_str(), 0);
     sendStatus();
   });

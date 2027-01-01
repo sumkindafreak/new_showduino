@@ -96,7 +96,11 @@ void emergencyProtocolAnnounce() {
 void emergencyProtocolTryLocalRearm() {
   if (showduino_emergency_machine_rearm(&gEmergencyMachine)) {
     SD_LOGI("ESTOP", "MAINTENANCE LOCAL RESET — station NORMAL. P4 emergency unchanged.");
-    estopPixelProtocolOnGlobalClearNormal();
+    /* Local reset must not blackout the pixel while the wider system
+     * emergency is still active. */
+    if (!sSystemEmergencyActive) {
+      estopPixelProtocolOnGlobalClearNormal();
+    }
     emergencyProtocolAnnounce();
   }
 }

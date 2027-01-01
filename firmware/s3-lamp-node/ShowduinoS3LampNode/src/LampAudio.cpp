@@ -245,6 +245,8 @@ void lampAudioPlay(ShowduinoLampSound id) {
     lampAudioStop();
     return;
   }
+  /* Same sound already current: do not restart it (keepalive re-sends). */
+  if (sCurrent == id && sBegun) return;
   /* Stop current WAV so strike→ignition and emergency interrupt cleanly. */
   if (sBegun) {
     flushTx();

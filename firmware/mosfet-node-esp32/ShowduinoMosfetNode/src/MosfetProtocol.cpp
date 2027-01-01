@@ -66,6 +66,16 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   // Keep the policy check and the operation atomic with an incoming Emergency.
   MosfetOutputStateLock lock;
   if (!lock) return false;
+  /* Addressed commands (MOSFET:NODE:<id>:...) are for one board only.
+   * Previously every board obeyed every addressed command (audit N-08).
+   * Unaddressed commands (local/USB/emergency) still apply to all. */
+  {
+    char routed[SHOWDUINO_MOSFET_ID_MAX + 1] = "";
+    const char *rest = showduino_mosfet_strip_node_prefix(command, routed, sizeof(routed));
+    if (rest && routed[0] && !showduino_mosfet_id_equal(routed, mosfetIdentityId())) {
+      return false; /* not for us: silent, the addressed board replies */
+    }
+  }
   ShowduinoMosfetCmd cls = showduino_mosfet_classify_command(command);
   ShowduinoMosfetFail gate = showduino_mosfet_can_accept(mosfetNodeStateGet(), cls, origin);
   if (gate != SHOWDUINO_MOSFET_FAIL_NONE) {
@@ -107,6 +117,12 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
     return true;
   }
   if (cls == SHOWDUINO_MOSFET_CMD_TEST) {
+    if (mosfetNodeStateOwned() || mosfetNodeStateEmergency()) {
+      mosfetEspNowSend(mosfetNodeStateEmergency() ? "MOSFET:REJECTED:EMERGENCY"
+                                                  : "MOSFET:REJECTED:OWNED",
+                       sequence);
+      return false;
+    }
     mosfetProtocolLocalTest();
     replyStatus(sequence);
     return true;
@@ -125,32 +141,47 @@ bool mosfetProtocolApply(const char *command, uint32_t sequence, ShowduinoCmdOri
   if (parsed.cmd == SHOWDUINO_MOSFET_CMD_ID) {
     const char *cmd = showduino_mosfet_strip_node_prefix(command, nullptr, 0);
     if (cmd && strncmp(cmd, "MOSFET:", 7) == 0) cmd += 7;
-    if (cmd && strncmp(cmd, "ID:", 3) == 0) mosfetIdentitySetId(cmd + 3);
+    if (!cmd || strncmp(cmd, "ID:", 3) != 0 || !mosfetIdentitySetId(cmd + 3)) {
+      mosfetEspNowSend("MOSFET:REJECTED:BAD_ID", sequence);
+      return false;
+    }
+    mosfetProtocolAnnounce();
     replyStatus(sequence);
     return true;
   }
   if (parsed.cmd == SHOWDUINO_MOSFET_CMD_NAME) {
     const char *cmd = showduino_mosfet_strip_node_prefix(command, nullptr, 0);
     if (cmd && strncmp(cmd, "MOSFET:", 7) == 0) cmd += 7;
-    if (cmd && strncmp(cmd, "NAME:", 5) == 0) mosfetIdentitySetName(cmd + 5);
+    if (!cmd || strncmp(cmd, "NAME:", 5) != 0 || !mosfetIdentitySetName(cmd + 5)) {
+      mosfetEspNowSend("MOSFET:REJECTED:BAD_NAME", sequence);
+      return false;
+    }
     replyStatus(sequence);
     return true;
   }
   if (parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_NAME) {
-    mosfetIdentitySetOutName(parsed.channel, parsed.name);
+    if (!mosfetIdentitySetOutName(parsed.channel, parsed.name)) {
+      mosfetEspNowSend("MOSFET:REJECTED:BAD_NAME", sequence);
+      return false;
+    }
     replyStatus(sequence);
     return true;
   }
+  bool applied = false;
   if (parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_OFF) {
-    mosfetOutputEngineOff(parsed.channel);
+    applied = mosfetOutputEngineOff(parsed.channel);
   } else if (parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_ON) {
-    mosfetOutputEngineOn(parsed.channel);
+    applied = mosfetOutputEngineOn(parsed.channel);
   } else if (parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_LEVEL) {
-    mosfetOutputEngineSetLevel(parsed.channel, parsed.level);
+    applied = mosfetOutputEngineSetLevel(parsed.channel, parsed.level);
   } else if (parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_PULSE) {
-    mosfetOutputEnginePulse(parsed.channel, parsed.level, parsed.durationMs);
+    applied = mosfetOutputEnginePulse(parsed.channel, parsed.level, parsed.durationMs);
   } else if (parsed.cmd == SHOWDUINO_MOSFET_CMD_OUT_FADE) {
-    mosfetOutputEngineFade(parsed.channel, parsed.level, parsed.durationMs);
+    applied = mosfetOutputEngineFade(parsed.channel, parsed.level, parsed.durationMs);
+  }
+  if (!applied) {
+    mosfetEspNowSend("MOSFET:REJECTED:OUTPUT", sequence);
+    return false;
   }
   replyStatus(sequence);
   return true;

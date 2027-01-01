@@ -207,7 +207,12 @@ void pixelNodeLinkLoop() {
     sKeepaliveMs = millis();
     for (uint8_t i = 0; i < SHOWDUINO_PIXEL_NODE_MAX_NODES; ++i) {
       if (!sNodes[i].used || !sNodes[i].online) continue;
-      routeTo(sNodes[i].id, sSeq++, "PIXEL:OWN:GRANT");
+      /* N-01: reconcile emergency every keepalive (Mosfet/Lamp pattern).
+       * A pixel node that rebooted during a latched emergency must be
+       * re-told STOP, never granted show control. Grant alone when clear:
+       * no periodic CLEAR (crossing-assert risk). */
+      routeTo(sNodes[i].id, sSeq++,
+              emergencyLocked ? "EMERGENCY:STOP" : "PIXEL:OWN:GRANT");
       routeTo(sNodes[i].id, sSeq++, "PIXEL:STATUS");
     }
   }
@@ -247,7 +252,8 @@ bool pixelNodeLinkHandleReport(const char *line) {
               st->mac[0] ? st->mac : "-");
     }
     if (st->id[0]) {
-      routeTo(st->id, sSeq++, "PIXEL:OWN:GRANT");
+      routeTo(st->id, sSeq++,
+              emergencyLocked ? "EMERGENCY:STOP" : "PIXEL:OWN:GRANT");
       routeTo(st->id, sSeq++, "PIXEL:STATUS");
     }
     publishState();

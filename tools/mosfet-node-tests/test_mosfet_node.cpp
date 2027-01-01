@@ -27,6 +27,19 @@ int main() {
   expect(showduino_mosfet_id_ok("MOSFET-1"), "id MOSFET-1");
   expect(!showduino_mosfet_id_ok("MOSFET-09"), "reject MOSFET-09");
   expect(!showduino_mosfet_id_ok("LED-01"), "reject LED-01");
+  expect(showduino_mosfet_id_equal("MOSFET-1", "MOSFET-01"), "id numeric equality 1==01");
+  expect(!showduino_mosfet_id_equal("MOSFET-1", "MOSFET-02"), "id numeric inequality");
+  expect(showduino_mosfet_id_number("MOSFET-08") == 8, "id number parse");
+  {
+    char routed[SHOWDUINO_MOSFET_ID_MAX + 1] = "";
+    const char *rest = showduino_mosfet_strip_node_prefix(
+        "MOSFET:NODE:MOSFET-02:OUT:1:ON", routed, sizeof(routed));
+    expect(rest && std::strcmp(rest, "OUT:1:ON") == 0, "addressed rest extracted");
+    expect(std::strcmp(routed, "MOSFET-02") == 0, "addressed id extracted (N-08)");
+    char none[SHOWDUINO_MOSFET_ID_MAX + 1] = "";
+    expect(showduino_mosfet_strip_node_prefix("MOSFET:OUT:1:ON", none, sizeof(none)) &&
+           none[0] == '\0', "unaddressed command has no routed id");
+  }
 
   ShowduinoMosfetRoute rt = {};
   expect(showduino_mosfet_parse_route(

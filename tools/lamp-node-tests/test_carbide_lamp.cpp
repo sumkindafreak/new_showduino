@@ -112,6 +112,21 @@ int main() {
                                           SHOWDUINO_LAMP_FX_FLARE) ==
              SHOWDUINO_CARBIDE_EV_FLARE,
          "fx flare");
+  /* Honest FX acceptance (N-11): named Showduino FX do not exist on the
+   * carbide machine and must map to EV_NONE / unsupported. */
+  expect(!showduino_carbide_fx_supported(SHOWDUINO_LAMP_FX_FIRE), "FIRE unsupported on carbide");
+  expect(!showduino_carbide_fx_supported(SHOWDUINO_LAMP_FX_PULSE), "PULSE unsupported on carbide");
+  expect(showduino_carbide_event_from_cmd(SHOWDUINO_LAMP_CMD_FX,
+                                          SHOWDUINO_LAMP_FX_FIRE) ==
+             SHOWDUINO_CARBIDE_EV_NONE,
+         "unsupported fx maps to EV_NONE, not steady flame");
+  expect(showduino_carbide_fx_supported(SHOWDUINO_LAMP_FX_STEADY_FLAME), "steady supported");
+  expect(showduino_carbide_fx_supported(SHOWDUINO_LAMP_FX_CARBIDE_FLAME), "carbide flame supported");
+  expect(showduino_carbide_fx_needs_flame(SHOWDUINO_LAMP_FX_FLARE), "flare needs flame");
+  expect(showduino_carbide_fx_needs_flame(SHOWDUINO_LAMP_FX_LOW_FLAME), "low flame needs flame");
+  expect(!showduino_carbide_fx_needs_flame(SHOWDUINO_LAMP_FX_STEADY_FLAME), "steady ignites itself");
+  expect(strstr(SHOWDUINO_LAMP_CAPS, "SHOWDUINO_FX") == NULL, "S3 caps do not advertise SHOWDUINO_FX");
+  expect(strstr(SHOWDUINO_LAMP_CAPS_LEGACY_C3, "LEGACY_C3") != NULL, "legacy C3 caps identify legacy");
 
   ShowduinoBlowConfig bcfg = showduino_blow_config_defaults();
   ShowduinoBlowDetector d;

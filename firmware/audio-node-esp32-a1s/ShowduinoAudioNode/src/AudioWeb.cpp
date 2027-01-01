@@ -445,7 +445,15 @@ static void handleCommand() {
       strncpy(pixelRejectReason, last, sizeof(pixelRejectReason) - 1);
     }
   } else {
-    audioCommandApply(cmd, 0, SHOWDUINO_CMD_ORIGIN_WEB);
+    bool accepted = false;
+    audioCommandApply(cmd, 0, SHOWDUINO_CMD_ORIGIN_WEB, nullptr, &accepted);
+    /* Rejected audio commands (e.g. STOP during emergency) must not
+     * report ok:true to the WebUI (audit N-02/N-11). */
+    if (!accepted && (!strncmp(cmd, "AUDIO:", 6) || !strncmp(cmd, "EMERGENCY:", 10))) {
+      sServer.send(200, "application/json",
+                   "{\"ok\":false,\"error\":\"REJECTED\"}");
+      return;
+    }
   }
   if (pixelRejected) {
     String json = "{\"ok\":false,\"error\":\"PIXEL_REJECTED\",\"message\":\"";

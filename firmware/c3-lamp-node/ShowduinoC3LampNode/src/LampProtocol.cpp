@@ -32,6 +32,18 @@ static void report(const char *line, uint32_t seq) {
   lampEspNowSend(line, seq);
 }
 
+/* Legacy C3 has no carbide machine: the five machine-state FX render
+ * black in LampEffects, so they must be rejected, not STARTED (N-07/N-11). */
+static bool c3FxSupported(ShowduinoLampFx fx) {
+  return fx < SHOWDUINO_LAMP_FX_STEADY_FLAME;
+}
+static void failedUnsupported(uint32_t sequence, const char *reason) {
+  char line[64];
+  snprintf(line, sizeof(line), "LAMP:FAILED:%lu:%s",
+           (unsigned long)sequence, reason);
+  report(line, sequence);
+}
+
 static void formatAnnounce(char *out, size_t n) {
   char mac[24];
   lampEspNowMacString(mac, sizeof(mac));
@@ -155,7 +167,8 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
     return;
   }
 
-  if (cmd == SHOWDUINO_LAMP_CMD_OFF || cmd == SHOWDUINO_LAMP_CMD_STOP) {
+  if (cmd == SHOWDUINO_LAMP_CMD_OFF || cmd == SHOWDUINO_LAMP_CMD_STOP ||
+      cmd == SHOWDUINO_LAMP_CMD_EXTINGUISH) {
     goIdle();
     char line[48];
     snprintf(line, sizeof(line), "LAMP:IDLE:%lu", (unsigned long)sequence);
@@ -177,39 +190,33 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
     lampProtocolFormatStatus(line, sizeof(line));
     report(line, sequence);
     char caps[96];
-    snprintf(caps, sizeof(caps), "LAMP:CAPS:%s", SHOWDUINO_LAMP_CAPS);
+    snprintf(caps, sizeof(caps), "LAMP:CAPS:%s", SHOWDUINO_LAMP_CAPS_LEGACY_C3);
     report(caps, sequence);
     return;
   }
 
   if (cmd == SHOWDUINO_LAMP_CMD_LIST) {
-    uint16_t start = 0, count = 0;
-    showduino_lamp_list_slice(0, &start, &count);
-    char line[SHOWDUINO_NODE_COMMAND_MAX];
-    size_t n = (size_t)snprintf(line, sizeof(line), "LAMP:LIST:0:%u:",
-                                (unsigned)SHOWDUINO_LAMP_FX_COUNT);
-    for (uint16_t i = 0; i < count && n + 2 < sizeof(line); i++) {
-      const ShowduinoLampFxInfo *info =
-          showduino_lamp_fx_info((ShowduinoLampFx)(start + i));
-      n += (size_t)snprintf(line + n, sizeof(line) - n, "%s%s",
-                            i ? "," : "", info ? info->token : "?");
+    uint16_t total = 0;
+    for (uint16_t i = 0; i < SHOWDUINO_LAMP_FX_COUNT; i++) {
+      if (c3FxSupported((ShowduinoLampFx)i)) total++;
     }
-    report(line, sequence);
-    uint16_t page = 1;
-    for (;;) {
-      showduino_lamp_list_slice(page, &start, &count);
-      if (count == 0) break;
-      n = (size_t)snprintf(line, sizeof(line), "LAMP:LIST:%u:%u:",
-                           (unsigned)page, (unsigned)SHOWDUINO_LAMP_FX_COUNT);
-      for (uint16_t i = 0; i < count && n + 2 < sizeof(line); i++) {
-        const ShowduinoLampFxInfo *info =
-            showduino_lamp_fx_info((ShowduinoLampFx)(start + i));
+    uint16_t page = 0, emitted = 0;
+    while (emitted < total) {
+      char line[SHOWDUINO_NODE_COMMAND_MAX];
+      size_t n = (size_t)snprintf(line, sizeof(line), "LAMP:LIST:%u:%u:",
+                                  (unsigned)page, (unsigned)total);
+      uint16_t inPage = 0, seen = 0;
+      for (uint16_t i = 0; i < SHOWDUINO_LAMP_FX_COUNT && inPage < 8; i++) {
+        if (!c3FxSupported((ShowduinoLampFx)i)) continue;
+        if (seen++ < emitted) continue;
+        const ShowduinoLampFxInfo *info = showduino_lamp_fx_info((ShowduinoLampFx)i);
         n += (size_t)snprintf(line + n, sizeof(line) - n, "%s%s",
-                              i ? "," : "", info ? info->token : "?");
+                              inPage ? "," : "", info ? info->token : "?");
+        inPage++;
       }
       report(line, sequence);
-      page++;
-      if (page > 8) break;
+      emitted = (uint16_t)(emitted + inPage);
+      if (++page > 8) break;
     }
     return;
   }
@@ -220,6 +227,19 @@ void lampProtocolApply(const char *command, uint32_t sequence, bool fromShow) {
     parsed.speed = 0;
     parsed.intensity = 255;
     startFx(parsed, sequence, fromShow);
+    return;
+  }
+
+  if (cmd == SHOWDUINO_LAMP_CMD_IGNITE || cmd == SHOWDUINO_LAMP_CMD_AUDIO ||
+      cmd == SHOWDUINO_LAMP_CMD_JEWEL_TEST) {
+    /* No striker, no local audio, no jewel test on legacy C3. Say so
+     * instead of silently dropping the command (audit N-07). */
+    failedUnsupported(sequence, "UNSUPPORTED");
+    return;
+  }
+
+  if (cmd == SHOWDUINO_LAMP_CMD_FX && !c3FxSupported(parsed.fx)) {
+    failedUnsupported(sequence, "UNKNOWN_FX");
     return;
   }
 

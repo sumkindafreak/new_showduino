@@ -28,9 +28,9 @@
 #error "SHOWDUINO_AUDIO_FASTLED_RGB_FRAME must be 0 or 1"
 #endif
 #if SHOWDUINO_AUDIO_FASTLED_RGB_FRAME
-#define SHOWDUINO_AUDIO_NODE_FW            "0.5.1-rc1"
+#define SHOWDUINO_AUDIO_NODE_FW            "0.5.2-rc1"
 #else
-#define SHOWDUINO_AUDIO_NODE_FW            "0.5.0-mp3-rc2"
+#define SHOWDUINO_AUDIO_NODE_FW            "0.5.2" /* WAV-only; MP3 gated off (N-05) */
 #endif
 #define SHOWDUINO_AUDIO_NODE_BOARD         "ESP32-A1S Audio Kit V2.2 A161"
 #define SHOWDUINO_AUDIO_NODE_CODEC         "ES8388"

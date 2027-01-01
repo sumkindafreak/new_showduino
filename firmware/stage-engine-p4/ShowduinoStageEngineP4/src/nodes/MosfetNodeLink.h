@@ -11,6 +11,7 @@ struct MosfetNodeStatus {
   bool owned = false;
   bool haveLevels = false;
   bool emergency = false;
+  bool duplicateId = false; /* another live board claims this ID (N-08) */
   uint8_t levels[SHOWDUINO_MOSFET_OUT_COUNT] = {0, 0, 0, 0};
   uint32_t lastSeq = 0;
   uint32_t lastRxMs = 0;

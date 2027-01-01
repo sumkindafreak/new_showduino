@@ -47,7 +47,9 @@ int main() {
   assert(classifyOutcome(true, "DUPLICATE") == Outcome::Failed);
   assert(classifyOutcome(true, "WRONG_SESSION") == Outcome::Failed);
   assert(classifyOutcome(true, "STARTED:extra") == Outcome::Ignore);
-  assert(classifyOutcome(false, "RECEIVED") == Outcome::Confirmed);
+  assert(classifyOutcome(false, "RECEIVED") == Outcome::Confirmed); /* legacy node */
+  assert(classifyOutcome(false, "CONFIRMED") == Outcome::Confirmed);
+  assert(classifyOutcome(true, "CONFIRMED") == Outcome::Ignore);
   assert(classifyOutcome(false, "STARTED") == Outcome::Ignore);
   puts("PASS: audio replay guard, duplicate, old PLAY/STOP, session rotation, zero sequence, wraparound and wire bounds");
 }

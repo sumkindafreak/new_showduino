@@ -82,9 +82,9 @@ static void onEspNowCommand(const char *command, uint32_t sequence) {
         return;
       }
       char receipt[64];
-      snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:RECEIVED", (unsigned long)token, (unsigned long)sequence);
-      audioEspNowSend(receipt, sequence);
       if (showduino_audio_cmd_starts_asset(cmd)) {
+        snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:RECEIVED", (unsigned long)token, (unsigned long)sequence);
+        audioEspNowSend(receipt, sequence);
         bool started = false;
         audioCommandApply(inner, sequence, SHOWDUINO_CMD_ORIGIN_SHOW, &started);
         snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:%s",
@@ -92,7 +92,16 @@ static void onEspNowCommand(const char *command, uint32_t sequence) {
         audioEspNowSend(receipt, sequence);
         return;
       }
-      command = inner;
+      /* Non-asset commands: apply first, then report the real outcome.
+       * RECEIVED used to confirm VOLUME/PAUSE/STOP before execution, so
+       * rejections read as success at the P4 (audit N-11). */
+      bool accepted = false;
+      audioCommandApply(inner, sequence, SHOWDUINO_CMD_ORIGIN_SHOW, nullptr, &accepted);
+      snprintf(receipt, sizeof(receipt), "AUDIO:EXEC:%08lx:%lu:%s",
+               (unsigned long)token, (unsigned long)sequence,
+               accepted ? "CONFIRMED" : "FAILED");
+      audioEspNowSend(receipt, sequence);
+      return;
     } else {
       // An unsequenced safety STOP invalidates queued wrapped commands.
       sExecution.clear();

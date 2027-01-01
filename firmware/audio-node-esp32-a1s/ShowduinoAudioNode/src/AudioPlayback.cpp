@@ -168,6 +168,16 @@ bool audioPlaybackStart(const char *absPath, AudioPlayMode mode, uint32_t repeat
     return false;
   }
   sMp3 = showduino_audio_has_mp3_ext(absPath);
+  if (sMp3 && !SHOWDUINO_AUDIO_MP3_ENABLED) {
+    /* WAV-only until MP3 is bench-verified (audit N-05). Path checks
+     * already reject .mp3; this is defence in depth, never fake-play. */
+    setErr("UNSUPPORTED_MP3");
+    sMp3 = false;
+    sFailed = true;
+    sFail++;
+    unlockPlayback();
+    return false;
+  }
   if (sMp3) {
     /* MP3 uses the same playback lock, command state machine and codec.
      * It owns the I2S peripheral only while active, just like WAV. */

@@ -17,6 +17,12 @@
 
 static bool sEmergencyActive = false;
 static bool sEmergencyWasActive = false;
+/* N-01: boot state is UNKNOWN, not clear. Until the P4 tells us (snapshot
+ * STATE line), Comms must not fan out a clear or report "not emergency"
+ * as fact. Last known state is retained across P4 link loss. */
+static bool sEmergencyKnown = false;
+static uint32_t sEmergencyRefanoutMs = 0;
+static uint32_t sSnapshotRequestMs = 0;
 static bool sShowRunning = false;
 static bool sMaintenance = false;
 
@@ -286,6 +292,23 @@ static void onNodeCommand(const char *nodeType, const char *command, uint32_t se
     noteMosfetDiscovery(command);
   }
 
+  /* A node announcing during a known latched emergency is told STOP now,
+   * not at the next transition (N-01). Clear is never pushed this way. */
+  if (sEmergencyKnown && sEmergencyActive &&
+      !strncmp(command, "ANNOUNCE:", 9)) {
+    if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_AUDIO)) {
+      forwardToAudioNode("EMERGENCY:STOP", 0);
+    } else if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_LAMP)) {
+      forwardToLampNode("EMERGENCY:STOP", 0);
+    } else if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_PIXEL)) {
+      espNowTransportSendToAllPixelNodes("EMERGENCY:STOP", 0);
+    } else if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_MOSFET)) {
+      espNowTransportSendToAllMosfetNodes("EMERGENCY:STOP", 0);
+    } else if (!strcmp(nodeType, SHOWDUINO_LEGACY_NODETYPE_EMERGENCY)) {
+      espNowTransportSendToAllEmergencyNodes("STATE:EMERGENCY:ACTIVE", 0);
+    }
+  }
+
   if (!priority) {
     commsUartWriteLine(line);
     SD_LOGT("COMMS", "TX -> P4: %s seq=%lu", line, (unsigned long)sequence);
@@ -359,20 +382,39 @@ static bool handleP4Route(const char *line) {
   return false;
 }
 
-static void fanoutEmergency() {
-  if (sEmergencyActive == sEmergencyWasActive) return;
-  sEmergencyWasActive = sEmergencyActive;
-  SD_LOG_EMERGENCY("COMMS", sEmergencyActive);
-  forwardToAudioNode(sEmergencyActive ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
-  forwardToLampNode(sEmergencyActive ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
-  espNowTransportSendToAllPixelNodes(sEmergencyActive ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
-  espNowTransportSendToAllMosfetNodes(sEmergencyActive ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
+static void sendEmergencyFanout(bool active) {
+  forwardToAudioNode(active ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
+  forwardToLampNode(active ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
+  espNowTransportSendToAllPixelNodes(active ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
+  espNowTransportSendToAllMosfetNodes(active ? "EMERGENCY:STOP" : "EMERGENCY:CLEAR", 0);
   /* Observe-only for Emergency Nodes. CLEAR here means global clear observed. */
   espNowTransportSendToAllEmergencyNodes(
-      sEmergencyActive ? SHOWDUINO_ESTOP_ACK_LATCHED : SHOWDUINO_ESTOP_GLOBAL_OBSERVED, 0);
-  if (!sEmergencyActive) {
+      active ? SHOWDUINO_ESTOP_ACK_LATCHED : SHOWDUINO_ESTOP_GLOBAL_OBSERVED, 0);
+  if (active) {
+    espNowTransportSendToAllEmergencyNodes("STATE:EMERGENCY:ACTIVE", 0);
+  } else {
     espNowTransportSendToAllEmergencyNodes("EMERGENCY:CLEAR", 0);
   }
+}
+
+static void fanoutEmergency() {
+  if (!sEmergencyKnown) return;
+  if (sEmergencyActive == sEmergencyWasActive) return;
+  sEmergencyWasActive = sEmergencyActive;
+  sEmergencyRefanoutMs = millis();
+  SD_LOG_EMERGENCY("COMMS", sEmergencyActive);
+  sendEmergencyFanout(sEmergencyActive);
+}
+
+/* While latched, re-assert STOP periodically: a node that was off, out of
+ * range or rebooting at the transition still learns the state (N-01).
+ * Node-side STOP handling is idempotent. Never re-send CLEAR periodically:
+ * a stale clear crossing a fresh assert could unlatch a station early. */
+static void serviceEmergencyRefanout() {
+  if (!sEmergencyKnown || !sEmergencyActive) return;
+  if ((millis() - sEmergencyRefanoutMs) < 2000UL) return;
+  sEmergencyRefanoutMs = millis();
+  sendEmergencyFanout(true);
 }
 
 static void onDirectorCommand(const char *command) {
@@ -400,10 +442,12 @@ static void observeP4Emergency(const char *line) {
   const ShowduinoEmergencyWire em = showduino_parse_state_emergency(line);
   if (em == SHOWDUINO_EMERGENCY_WIRE_ACTIVE) {
     sEmergencyActive = true;
+    sEmergencyKnown = true;
     return;
   }
   if (em == SHOWDUINO_EMERGENCY_WIRE_CLEAR) {
     sEmergencyActive = false;
+    sEmergencyKnown = true;
     return;
   }
 
@@ -411,6 +455,7 @@ static void observeP4Emergency(const char *line) {
     const char *name = line + strlen(SHOW_STATE_WIRE_PREFIX);
     if (!strcmp(name, "EMERGENCY_STOP") || !strcmp(name, "EMERGENCY")) {
       sEmergencyActive = true;
+      sEmergencyKnown = true;
     }
     if (!strcmp(name, "RUNNING") || !strcmp(name, "PAUSED")) sShowRunning = true;
     else if (!strcmp(name, "IDLE") || !strcmp(name, "SHOW_LOADED") ||
@@ -423,6 +468,7 @@ static void observeP4Emergency(const char *line) {
   const ShowduinoShowRuntimeWire show = showduino_parse_state_show(line);
   if (show == SHOWDUINO_SHOW_WIRE_EMERGENCY) {
     sEmergencyActive = true;
+    sEmergencyKnown = true;
   } else if (show == SHOWDUINO_SHOW_WIRE_PLAYING || show == SHOWDUINO_SHOW_WIRE_PAUSED) {
     sShowRunning = true;
   } else if (show == SHOWDUINO_SHOW_WIRE_IDLE || show == SHOWDUINO_SHOW_WIRE_STOPPING) {
@@ -431,11 +477,13 @@ static void observeP4Emergency(const char *line) {
 
   if (!strcmp(line, SHOWDUINO_LEGACY_STATUS_ELOCKED)) {
     sEmergencyActive = true;
+    sEmergencyKnown = true;
     return;
   }
   if (!strcmp(line, SHOWDUINO_LEGACY_STATUS_ECLEARED) ||
       !strcmp(line, SHOWDUINO_LEGACY_EMERGENCY_CLEAR_OK)) {
     sEmergencyActive = false;
+    sEmergencyKnown = true;
   }
 
   if (!strncmp(line, SHOWDUINO_WIRE_STATE_UPDATE_PREFIX,
@@ -452,6 +500,15 @@ void protocolBridgeBegin() {
   espNowTransportSetNodeHandler(onNodeCommand);
   sEmergencyActive = false;
   sEmergencyWasActive = false;
+  sEmergencyKnown = false;
+  sEmergencyRefanoutMs = 0;
+  sSnapshotRequestMs = 0;
+  sHadPixel = false;
+  sHadMosfet = false;
+  sLastPixelSeenMs = 0;
+  sLastMosfetSeenMs = 0;
+  sLastPixelAnnounce[0] = '\0';
+  sLastMosfetAnnounce[0] = '\0';
   sHadDirector = false;
   sHadP4 = false;
   sHadAudio = false;
@@ -479,6 +536,14 @@ static void servicePresence() {
   if (p4 && !sHadP4) {
     sHadP4 = true;
     SD_LOGI("COMMS", "P4 connected");
+    /* Ask for a snapshot so emergency state is known, not assumed clear
+     * after a Comms reboot during a latch (N-01). */
+    commsUartWriteLine("STATUS:REQUEST");
+    sSnapshotRequestMs = now;
+  }
+  if (p4 && !sEmergencyKnown && (now - sSnapshotRequestMs) >= 5000UL) {
+    sSnapshotRequestMs = now;
+    commsUartWriteLine("STATUS:REQUEST");
   } else if (!p4 && sHadP4) {
     sHadP4 = false;
     SD_LOGW("COMMS", "P4 lost");
@@ -525,6 +590,7 @@ static void servicePresence() {
 
 void protocolBridgeLoop() {
   servicePresence();
+  serviceEmergencyRefanout();
 
   if (commsWebTunnelConsumingBytes()) {
     consumeWebTunnelBody();
@@ -620,8 +686,14 @@ bool protocolBridgeDirectorOnline() {
 }
 
 bool protocolBridgeEmergencyActive() {
-  if (!protocolBridgeP4Alive()) return false;
-  return sEmergencyActive;
+  /* Last known state, retained across P4 link loss. Unknown (never heard
+   * from the P4) is reported via protocolBridgeEmergencyKnown(), never
+   * dressed up as a confirmed clear (N-01). */
+  return sEmergencyKnown && sEmergencyActive;
+}
+
+bool protocolBridgeEmergencyKnown() {
+  return sEmergencyKnown;
 }
 
 bool protocolBridgeShowRunning() {
