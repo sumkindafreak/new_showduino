@@ -1,0 +1,11 @@
+# HauntSync Comms pilot v1
+Companion website PR: sumkindafreak/showduino.com #105; protocol docs/HAUNTSYNC_PAIRING_V1.md.
+This is a development candidate, not released/compiled/flash-approved. No changes to GPIO, LED library, UART message format, P4 runtime or physical emergency path. Browser emergency actions are blocked unconditionally in the new branch; embedded assets still require regeneration.
+
+Pilot disabled by default. Use a staging endpoint, publishable key and independently verified PEM CA in gitignored LocalSecrets.h. Never use setInsecure or a Supabase server key. Only enable SHOWDUINO_HAUNTSYNC_PILOT after bench review. The same existing Comms S3, no extra hardware.
+
+Pair from website invitation (64 lowercase hex), then USB CLOUD:PAIR:<invitation>. USB console does not echo or log the token; a terminal may echo typed input. CLOUD:STATUS reports last outcome. CLOUD:FORGET clears the local record only; revoke from account as well. Invitation/credential are stored together before first network request; a successful pair persists ID and removes the invitation. Lost response retries same credential until expiry. Credential storage is NVS; production requires secure storage/encryption review. No remote provisioning or raw commands.
+
+A separate worker performs outbound certificate-verified HTTPS, never writes UART or ESP-NOW commands. Main loop supplies observed link flags. The pilot only starts network calls when P4 is connected, idle, emergency clear, OTA idle, and radio is on configured home channel. An already-started request may finish after these conditions change; verify timing and contention before allowing production use. Heartbeats are intentionally suspended during active shows, emergencies, or non-home-channel operation, so the dashboard can show stale/offline even when local operation continues. This is not final live monitoring. No emergency data is transmitted or accepted; no show operations are implemented.
+
+Bench acceptance: compile all targets, regenerate WebUI, isolated staging TLS chain/time, pair/retry/power cycle/revoke, disconnect/reconnect, channel behaviour, no cloud activity when disabled, local emergency activation/clear, multiple plays, OTA contention, heap and timing instrumentation.

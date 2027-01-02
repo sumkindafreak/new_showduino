@@ -99,12 +99,7 @@ export async function LivePage(container) {
     transport.append(btn(paused ? 'RESUME' : 'START', paused ? 'SHOW:RESUME' : 'SHOW:START', 'primary'));
     transport.append(btn('PAUSE', 'SHOW:PAUSE'));
     transport.append(btn('STOP', 'SHOW:STOP'));
-    transport.append(el('button', {
-      className: 'btn-panic',
-      text: 'PANIC',
-      disabled: !lastSnap.p4Online,
-      onClick: () => send('EMERGENCY:STOP', 'PANIC = P4 EMERGENCY STOP. Latch the Show Engine now?')
-    }));
+    runtime.append(el('p', { className: 'sub', text: 'Emergency activation and clearance are local only. Browser STOP is a normal show stop.' }));
     runtime.append(transport);
     host.append(runtime);
 

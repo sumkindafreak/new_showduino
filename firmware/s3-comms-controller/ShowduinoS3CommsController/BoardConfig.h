@@ -42,7 +42,7 @@
  * build, never replace that same version string with a different binary.
  * 0.5.2 remains the prior embedded-Studio build; browser-control hardening
  * is 0.5.3. */
-#define SHOWDUINO_COMMS_FIRMWARE_VERSION "0.5.7"
+#define SHOWDUINO_COMMS_FIRMWARE_VERSION "0.5.8-hauntsync-dev.1"
 
 #ifndef SHOWDUINO_OTA_TEST_FAIL_HEALTH
 #define SHOWDUINO_OTA_TEST_FAIL_HEALTH 0
@@ -65,8 +65,18 @@
 #ifndef SHOWDUINO_WEBUI_AP_PASSWORD
 #define SHOWDUINO_WEBUI_AP_PASSWORD "showduino"
 #endif
-#ifndef SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR
-#define SHOWDUINO_WEBUI_ALLOW_EMERGENCY_CLEAR 1
+/* Browser emergency commands are unconditionally rejected at Comms and P4. */
+#ifndef SHOWDUINO_HAUNTSYNC_PILOT
+#define SHOWDUINO_HAUNTSYNC_PILOT 0
+#endif
+#ifndef SHOWDUINO_HAUNTSYNC_ENDPOINT
+#define SHOWDUINO_HAUNTSYNC_ENDPOINT ""
+#endif
+#ifndef SHOWDUINO_HAUNTSYNC_PUBLIC_KEY
+#define SHOWDUINO_HAUNTSYNC_PUBLIC_KEY ""
+#endif
+#ifndef SHOWDUINO_HAUNTSYNC_ROOT_CA
+#define SHOWDUINO_HAUNTSYNC_ROOT_CA ""
 #endif
 /* SHOWDUINO_WEBUI_CONTROL_TOKEN â€” optional; define in LocalSecrets.h */
 #define USB_DEBUG_BAUD 115200

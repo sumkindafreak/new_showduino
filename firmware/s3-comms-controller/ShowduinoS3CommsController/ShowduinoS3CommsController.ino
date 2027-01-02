@@ -25,6 +25,7 @@
 #include "src/status/CommsStatusRgb.h"
 #include "src/network/CommsGateway.h"
 #include "src/update/CommsOta.h"
+#include "src/network/HauntSyncClient.h"
 
 static void commsLogFlush(const char *line) {
   Serial.println(line);
@@ -109,6 +110,7 @@ void setup() {
 #endif
   commsGatewayBegin();
   commsOtaBegin();
+  hauntSyncBegin();
 
   Serial.println("[COMMS] Waiting for Director");
   Serial.println("[COMMS] Waiting for P4");
@@ -125,6 +127,7 @@ void loop() {
 #endif
   commsGatewayLoop();
   commsOtaLoop();
+  hauntSyncLoop();
   commsStatusRgbLoop();
   delay(2);
 }
